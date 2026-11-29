@@ -9,7 +9,12 @@ import {
   Truck,
   Wrench,
 } from 'lucide-react';
-import { getSeasonDef, PART_TIME_JOBS, SEAFOOD_CATALOG } from '../data/gameConfig';
+import {
+  getSeasonDef,
+  isAvailableInSeason,
+  PART_TIME_JOBS,
+  SEAFOOD_CATALOG,
+} from '../data/gameConfig';
 import { BACKSTAGE_ROOMS, getBackstageRoomRect } from '../data/policyAndTechConfig';
 import { getSpecialStaffDef } from '../data/storyConfig';
 import {
@@ -77,6 +82,7 @@ export function BackstageRoomDock({
   const [drawerMode, setDrawerMode] = useState<'NONE' | 'WAREHOUSE' | 'PROCURE' | 'PART_TIME'>(
     'NONE'
   );
+  const [warehouseFilter, setWarehouseFilter] = useState<'ALL' | 'ACTIVE' | 'LOW'>('ALL');
 
   const currentRoomId = getBackstagePlayerRoom(world);
   const roomRect = currentRoomId ? getBackstageRoomRect(currentRoomId) : null;
@@ -99,16 +105,39 @@ export function BackstageRoomDock({
   const partnerBond = partnerId ? world.specialStaffBonds[partnerId] : null;
   const partnerDef = partnerId ? getSpecialStaffDef(partnerId) : null;
 
-  // Build warehouse procurement list: active configured dishes + raw cooked ingredients
-  const activeDishIds = Array.from(
+  // Build full warehouse procurement list: ALL unlocked & in-season dishes the store can serve (not only currently slotted policy cards!)
+  const activeDishSet = new Set<string>([
+    ...world.buffetSlots.map((s) => s.itemId),
+    ...world.activeSeafoodIds,
+  ]);
+  const allServableDishIds = Array.from(
     new Set([
-      ...world.buffetSlots.map((s) => s.itemId),
-      ...world.activeSeafoodIds,
+      ...activeDishSet,
+      ...world.unlockedSeafoodIds.filter((id) => {
+        const def = SEAFOOD_CATALOG.find((item) => item.id === id);
+        return Boolean(def && isAvailableInSeason(def.seasons, world.season));
+      }),
     ])
-  );
-  const lowWarehouseCount = activeDishIds.filter(
+  ).sort((a, b) => {
+    const aActive = activeDishSet.has(a) ? 0 : 1;
+    const bActive = activeDishSet.has(b) ? 0 : 1;
+    if (aActive !== bActive) return aActive - bActive;
+    const stockA = world.warehouseStock[a] ?? 0;
+    const stockB = world.warehouseStock[b] ?? 0;
+    return stockA - stockB;
+  });
+
+  const lowWarehouseCount = Array.from(activeDishSet).filter(
     (id) => (world.warehouseStock[id] ?? 0) <= 8
   ).length;
+  const allLowCount = allServableDishIds.filter(
+    (id) => (world.warehouseStock[id] ?? 0) <= 8
+  ).length;
+  const visibleDishIds = allServableDishIds.filter((id) => {
+    if (warehouseFilter === 'ACTIVE') return activeDishSet.has(id);
+    if (warehouseFilter === 'LOW') return (world.warehouseStock[id] ?? 0) <= 8;
+    return true;
+  });
 
   const canOpenWarehouse =
     currentRoomId === 'cold_storage' || currentRoomId === 'office';
@@ -147,12 +176,12 @@ export function BackstageRoomDock({
     >
       {/* Expandable Warehouse Closing Procurement Drawer (Cold Storage / Office) */}
       {canOpenWarehouse && drawerMode === 'WAREHOUSE' && (
-        <div className="pointer-events-auto game-panel rounded-xl p-3 sm:p-3.5 w-full max-w-[820px] space-y-2.5 max-h-[46dvh] flex flex-col">
+        <div className="pointer-events-auto game-panel mobile-dock-panel rounded-xl p-3 sm:p-3.5 w-full max-w-[840px] space-y-2.5 max-h-[52dvh] flex flex-col">
           <div className="flex items-center justify-between gap-2 text-xs shrink-0 flex-wrap">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-display font-bold text-[#E8C97A] flex items-center gap-1.5">
                 <HudResourceSvgIcon kind="DELIVERY" className="w-4 h-4 shrink-0" />
-                <span>闭店冷链补货采购单 ·</span>
+                <span>闭店全菜品冷链补货单 ·</span>
                 <SeasonSvgIcon season={world.season} className="w-4 h-4 shrink-0" />
                 <span>{seasonDef.name}（行情 ×{seasonDef.costMultiplier}）</span>
               </span>
@@ -163,7 +192,7 @@ export function BackstageRoomDock({
                     : 'bg-[#1a100b] border-[#593b25] text-[#C5AE92]'
                 }`}
               >
-                {isClosing ? '闭店下单窗口已开放 · 明日闭店后到货入库' : '仅限每日闭店收尾阶段下单'}
+                {isClosing ? '闭店下单窗口已开放 · 下周闭店后到货入库' : '仅限每周闭店收尾阶段下单'}
               </span>
               {hasInventoryClerk && (
                 <span className="text-[11px] text-[#86EFAC] font-semibold">
@@ -173,17 +202,47 @@ export function BackstageRoomDock({
             </div>
             <button
               onClick={() => setDrawerMode('NONE')}
-              className="text-[#C5AE92] hover:text-[#FFF6E5] cursor-pointer"
+              className="text-[#C5AE92] hover:text-[#FFF6E5] px-2 py-1 cursor-pointer"
             >
               收起
             </button>
           </div>
 
+          {/* Filter Tabs: All Servable / Currently On-Sale / Low Stock */}
+          <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  { id: 'ALL', label: `全部可上 (${allServableDishIds.length})` },
+                  { id: 'ACTIVE', label: `当前在售 (${activeDishSet.size})` },
+                  { id: 'LOW', label: `低库存 (${allLowCount})` },
+                ] as const
+              ).map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setWarehouseFilter(f.id)}
+                  className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer transition-colors ${
+                    warehouseFilter === f.id
+                      ? 'bg-[#3d291c] border border-[#E8C97A] text-[#FDE68A]'
+                      : 'game-btn-wood text-[#C5AE92]'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-[10px] text-[#B59876]">
+              支持为全部已解锁且当季可上架的菜品提前备货
+            </span>
+          </div>
+
           {/* Per-Dish Warehouse Stock & Order Grid */}
-          <div className="overflow-y-auto pr-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {activeDishIds.map((itemId) => {
+          <div className="overflow-y-auto touch-scroll pr-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {visibleDishIds.map((itemId) => {
               const def = SEAFOOD_CATALOG.find((c) => c.id === itemId);
               if (!def) return null;
+              const isOnMenu = activeDishSet.has(itemId);
               const stock = world.warehouseStock[itemId] ?? 0;
               const inTransit = getInTransitQty(itemId);
               const unitCost = getDishUnitPurchaseCost(world, itemId);
@@ -195,7 +254,7 @@ export function BackstageRoomDock({
                 <div
                   key={itemId}
                   className={`game-card p-2.5 rounded-lg flex items-center justify-between gap-2 ${
-                    stock <= 6 ? 'border-[#f87171]/70' : ''
+                    stock <= 6 && isOnMenu ? 'border-[#f87171]/70' : ''
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
@@ -203,8 +262,17 @@ export function BackstageRoomDock({
                       <SeafoodSvgIcon itemId={def.id} zoneId={def.zone} className="w-6 h-6" />
                     </div>
                     <div className="min-w-0">
-                      <div className="font-display text-xs font-bold text-[#FFF6E5] truncate">
-                        {def.shortName}
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-display text-xs font-bold text-[#FFF6E5] truncate">
+                          {def.shortName}
+                        </span>
+                        <span
+                          className={`text-[9px] font-bold shrink-0 ${
+                            isOnMenu ? 'text-[#86EFAC]' : 'text-[#93C5FD]'
+                          }`}
+                        >
+                          {isOnMenu ? '在售' : '可备货'}
+                        </span>
                       </div>
                       <div className="text-[10px] font-mono-num flex items-center gap-2 mt-0.5">
                         <span className={stock <= 6 ? 'text-[#FCA5A5] font-bold' : 'text-[#DECBB0]'}>
@@ -222,7 +290,7 @@ export function BackstageRoomDock({
                   <button
                     disabled={!canOrder}
                     onClick={() => onPlaceWarehouseOrder(itemId, batchQty)}
-                    className={`px-2.5 py-1.5 rounded text-[11px] font-bold shrink-0 whitespace-nowrap ${
+                    className={`px-2.5 py-1.5 min-h-[34px] rounded text-[11px] font-bold shrink-0 whitespace-nowrap ${
                       canOrder ? 'game-btn-gold cursor-pointer' : 'game-btn-disabled'
                     }`}
                   >
@@ -264,7 +332,7 @@ export function BackstageRoomDock({
                   <button
                     disabled={!canOrder}
                     onClick={() => onPlaceWarehouseOrder('__RAW__', batchQty)}
-                    className={`px-2.5 py-1.5 rounded text-[11px] font-bold shrink-0 whitespace-nowrap ${
+                    className={`px-2.5 py-1.5 min-h-[34px] rounded text-[11px] font-bold shrink-0 whitespace-nowrap ${
                       canOrder ? 'game-btn-gold cursor-pointer' : 'game-btn-disabled'
                     }`}
                   >
@@ -286,7 +354,7 @@ export function BackstageRoomDock({
                   key={d.id}
                   className="px-2 py-0.5 rounded bg-[#24160f] border border-[#6b472b] text-[#E6D6C0] font-mono-num"
                 >
-                  {d.itemName} ×{d.quantity}（第{d.arrivalDay}天闭店入库）
+                  {d.itemName} ×{d.quantity}（第{d.arrivalDay}周闭店入库）
                 </span>
               ))}
             </div>
@@ -296,7 +364,7 @@ export function BackstageRoomDock({
 
       {/* Expandable Compact Office Drawer (Emergency Raw Procure / Part-Time Jobs) */}
       {currentRoomId === 'office' && drawerMode === 'PROCURE' && (
-        <div className="pointer-events-auto game-panel rounded-xl p-3.5 w-full max-w-[740px] space-y-2.5">
+        <div className="pointer-events-auto game-panel mobile-dock-panel rounded-xl p-3.5 w-full max-w-[740px] space-y-2.5 overflow-y-auto touch-scroll">
           <div className="flex items-center justify-between text-xs">
             <span className="font-display font-bold text-[#E8C97A]">
               加急直采熟食原料 · {seasonDef.name}（行情 ×{seasonDef.costMultiplier} · 现存 {world.rawIngredients}/{world.rawIngredientsMax}）
@@ -326,7 +394,7 @@ export function BackstageRoomDock({
       )}
 
       {currentRoomId === 'office' && drawerMode === 'PART_TIME' && (
-        <div className="pointer-events-auto game-panel rounded-xl p-3.5 w-full max-w-[780px] space-y-2.5">
+        <div className="pointer-events-auto game-panel mobile-dock-panel rounded-xl p-3.5 w-full max-w-[780px] space-y-2.5 overflow-y-auto touch-scroll">
           <div className="flex items-center justify-between text-xs">
             <span className="font-display font-bold text-[#7DD3FC]">
               发布灵活用工兼职（不占常规编制 · 即刻上岗 · 当前在岗 {world.staff.filter((s) => s.isPartTime).length}/3）
@@ -347,7 +415,7 @@ export function BackstageRoomDock({
               >
                 <div className="font-bold text-xs text-[#FFF6E5]">{job.title}</div>
                 <div className="text-[10px] text-[#E8C97A] font-mono-num mt-0.5">
-                  日薪 ¥{job.dailyWage} · 签约 {job.durationDays} 天
+                  周薪 ¥{job.dailyWage} · 签约 {job.durationDays} 周
                 </div>
               </button>
             ))}
@@ -499,7 +567,7 @@ export function BackstageRoomDock({
                   }`}
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
-                  {storyDoneToday ? '今日巡视剧情已看' : '巡视互动剧情'}
+                  {storyDoneToday ? '本周巡视剧情已看' : '巡视互动剧情'}
                 </button>
               )}
 

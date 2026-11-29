@@ -18,7 +18,8 @@ import {
   StoryModalEvent,
 } from '../types/game';
 
-export const INSPECTION_INTERVAL_DAYS = 15;
+// 1 turn = 1 week -> every 2 weeks = half-month joint inspection
+export const INSPECTION_INTERVAL_DAYS = 2;
 
 let dlgUid = 80000;
 function nextDlgId(prefix: string): string {

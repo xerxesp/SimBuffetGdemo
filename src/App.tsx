@@ -7,6 +7,7 @@ import {
   ChevronUp,
   LayoutGrid,
   Moon,
+  RotateCw,
   ScrollText,
   ShieldAlert,
   Store,
@@ -500,7 +501,24 @@ export default function App() {
   const hudLayoutRef = useRef<MobileHudLayout>(hudLayout);
   hudLayoutRef.current = hudLayout;
   const [hotbarCollapsed, setHotbarCollapsed] = useState(false);
+  const [portraitBypassed, setPortraitBypassed] = useState(false);
   const pwa = usePWAInstall(device.platform);
+
+  useEffect(() => {
+    if (!device.isTouchDevice) return;
+    if (settings.lockLandscape && device.isFullscreen) {
+      device.requestLandscapeLock();
+    } else if (!settings.lockLandscape && device.orientationLocked) {
+      device.unlockOrientation();
+    }
+  }, [
+    device.isTouchDevice,
+    device.isFullscreen,
+    device.orientationLocked,
+    device.requestLandscapeLock,
+    device.unlockOrientation,
+    settings.lockLandscape,
+  ]);
   const lastTouchTapAtRef = useRef(0);
   const cameraRef = useRef<SceneCamera>({ zoom: 1, panX: 0, panY: hudLayout.cameraPanYBias });
   const panDragRef = useRef<{
@@ -916,7 +934,7 @@ export default function App() {
 
       uiSyncAccum += dt;
       if (
-        uiSyncAccum >= 0.16 &&
+        uiSyncAccum >= 0.22 &&
         isActivePlayPhase(world.phase) &&
         !world.pendingStoryModal &&
         !activeOverlayRef.current
@@ -1425,7 +1443,7 @@ export default function App() {
     worldRef.current = loaded;
     sound.setEnvironment(loaded.season, loaded.weather, true);
     sound.playBell();
-    addAlert(worldRef.current, `已读取存档（第 ${loaded.day} 天 · Lv.${loaded.shopLevel}）！`, 'success');
+    addAlert(worldRef.current, `已读取存档（第 ${loaded.day} 周 · Lv.${loaded.shopLevel}）！`, 'success');
     refreshPersistentData();
     forceUiSync();
   };
@@ -2065,7 +2083,7 @@ export default function App() {
                       </span>
                     </div>
                     <div className="text-[11px] font-mono-num text-[#D6C3A8] truncate mt-0.5">
-                      今日已迎 {world.todayStats.guestsServed} 桌 · 违规 {world.penaltyStrikes}/{world.maxPenaltyStrikes}
+                      本周已迎 {world.todayStats.guestsServed} 桌 · 违规 {world.penaltyStrikes}/{world.maxPenaltyStrikes}
                     </div>
                   </div>
                 </button>
@@ -2097,7 +2115,7 @@ export default function App() {
                       <div key={ord.id} className="flex justify-between gap-2 text-[11px]">
                         <span className="text-[#D6DFEB] truncate">{ord.title}</span>
                         <span className="font-mono-num text-[#E8C97A] shrink-0">
-                          {ord.daysRemaining === 1 ? '明晨' : `余${ord.daysRemaining}天`}
+                          {ord.daysRemaining === 1 ? '下周' : `余${ord.daysRemaining}周`}
                         </span>
                       </div>
                     ))}
@@ -2346,7 +2364,7 @@ export default function App() {
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="font-mono-num text-[#D6C3A8] whitespace-nowrap">
-                            今日{' '}
+                            本周{' '}
                             <strong className="text-[#F6DA8D]">
                               ¥{(world.todayStats.ticketRevenue + world.todayStats.tipRevenue).toLocaleString()}
                             </strong>
@@ -2634,7 +2652,7 @@ export default function App() {
                   正式开店
                 </span>
                 <span className="font-mono-num text-[9px] md:text-[10px] text-[#FFE8C8] mt-0.5">
-                  第 {world.day} 天
+                  第 {world.day} 周
                 </span>
               </button>
             )}
@@ -2642,7 +2660,7 @@ export default function App() {
             {effectivePhase === 'PLAYING' && (
               <div
                 className="civ-turn-orb-idle w-[70px] h-[70px] md:w-[100px] md:h-[100px] rounded-full flex flex-col items-center justify-center text-center px-1.5 md:px-2"
-                title="今日营业倒计时（11:00 - 22:00）"
+                title="本周营业倒计时（11:00 - 22:00）"
               >
                 <span className="text-[9px] md:text-[10px] font-bold text-[#C5AE92]">
                   {world.rushHourActive ? '高峰' : '营业中'}
@@ -2651,7 +2669,7 @@ export default function App() {
                   {clockText}
                 </span>
                 <span className="font-mono-num text-[9px] md:text-[10px] text-[#E8C97A] mt-0.5">
-                  第 {world.day} 天
+                  第 {world.day} 周
                 </span>
               </div>
             )}
@@ -2671,7 +2689,7 @@ export default function App() {
                 }`}
                 title={
                   closingProg.allClean
-                    ? '全厅已清扫完毕！请手动点击进入本日结算总簿（不会自动跳转）'
+                    ? '全厅已清扫完毕！请手动点击进入本周结算总簿（不会自动跳转）'
                     : closingProg.canFinishEarly
                       ? '可随时手动点击打烊结算（继续清完脏桌脏碗可获额外卫生奖励）'
                       : '需接待完店内余客后方可手动打烊结算'
@@ -2716,16 +2734,16 @@ export default function App() {
               sound.playClick();
               setActiveOverlay(null);
             }}
-            className="absolute inset-0 z-50 bg-[#0c0604]/76 backdrop-blur-[4px] flex items-center justify-center p-4"
+            className="absolute inset-0 z-50 bg-[#0c0604]/76 backdrop-blur-[4px] flex items-center justify-center p-4 mobile-modal-backdrop"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="game-panel rounded-xl px-6 sm:px-7 py-5 sm:py-6 text-center space-y-4 max-w-sm w-full border border-[#c9a45c]/75 max-h-[90dvh] overflow-y-auto touch-scroll"
+              className="game-panel mobile-modal-compact rounded-xl px-6 sm:px-7 py-5 sm:py-6 text-center space-y-4 max-w-sm w-full border border-[#c9a45c]/75 max-h-[90dvh] overflow-y-auto touch-scroll"
             >
               <div>
                 <h2 className="font-display text-2xl font-bold text-[#FFF6E5]">系统菜单</h2>
                 <p className="text-[11px] text-[#C5AE92] mt-1 font-mono-num">
-                  第 {world.day} 天 · {charDef.name} · 资金 ¥{Math.round(world.cash).toLocaleString()}
+                  第 {world.day} 周 · {charDef.name} · 资金 ¥{Math.round(world.cash).toLocaleString()}
                 </p>
               </div>
               <div className="flex flex-col gap-2.5 pt-1">
@@ -2986,6 +3004,47 @@ export default function App() {
           onChooseCharacter={handleEnterCharacterSelect}
           onBackToMenu={handleBackToMainMenu}
         />
+      )}
+
+      {/* MOBILE LANDSCAPE ORIENTATION LOCK OVERLAY */}
+      {device.isTouchDevice && device.isPortrait && settings.lockLandscape && !portraitBypassed && (
+        <div className="fixed inset-0 z-[90] bg-[#0e0705]/95 backdrop-blur-md flex items-center justify-center p-5 text-center">
+          <div className="game-panel max-w-sm w-full rounded-2xl p-6 border-2 border-[#c9a45c] space-y-4">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-[#2a1810] border border-[#e8c97a]/70 flex items-center justify-center text-[#F6DA8D]">
+              <RotateCw className="w-7 h-7 animate-spin" style={{ animationDuration: '4.5s' }} />
+            </div>
+            <div className="space-y-1.5">
+              <h3 className="font-display text-lg font-bold text-[#FFF6E5]">
+                请横屏游玩《潮鲜沸鼎》
+              </h3>
+              <p className="text-xs text-[#DFCDB6] leading-relaxed">
+                已开启移动端横屏锁定。横置手机即可获得完整的等距海鲜大厅视野、清晰工位触控与舒适的剧情菜单布局。
+              </p>
+            </div>
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={async () => {
+                  sound.playClick();
+                  await device.requestLandscapeLock();
+                }}
+                className="game-btn-gold w-full min-h-[44px] py-2.5 rounded-xl font-display font-bold text-sm cursor-pointer"
+              >
+                一键全屏并锁定横屏
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  setPortraitBypassed(true);
+                }}
+                className="game-btn-wood w-full min-h-[40px] py-2 rounded-xl text-xs font-semibold text-[#C5AE92] cursor-pointer"
+              >
+                本次允许竖屏继续
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

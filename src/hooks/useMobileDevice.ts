@@ -14,7 +14,10 @@ export interface MobileDeviceState {
   isFullscreen: boolean;
   viewportWidth: number;
   viewportHeight: number;
+  orientationLocked: boolean;
   toggleFullscreen: () => void;
+  requestLandscapeLock: () => Promise<boolean>;
+  unlockOrientation: () => void;
 }
 
 function detectPlatform(): DevicePlatform {
@@ -115,6 +118,36 @@ export function useMobileDevice(): MobileDeviceState {
     }
   }, [canFullscreen]);
 
+  const [orientationLocked, setOrientationLocked] = useState(false);
+
+  const requestLandscapeLock = useCallback(async (): Promise<boolean> => {
+    try {
+      if (canFullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen?.().catch(() => {});
+      }
+      const orient = screen.orientation as ScreenOrientation & {
+        lock?: (o: string) => Promise<void>;
+      };
+      if (orient && typeof orient.lock === 'function') {
+        await orient.lock('landscape');
+        setOrientationLocked(true);
+        return true;
+      }
+    } catch {
+      // iOS Safari or browser policy may require physical rotation
+    }
+    return false;
+  }, [canFullscreen]);
+
+  const unlockOrientation = useCallback(() => {
+    try {
+      screen.orientation?.unlock?.();
+      setOrientationLocked(false);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const isMobileViewport = vp.width < 820 || (isTouchDevice && vp.height < 540);
   const isCompactHeight = vp.height < 560;
   const isPortrait = vp.height > vp.width;
@@ -140,6 +173,9 @@ export function useMobileDevice(): MobileDeviceState {
     isFullscreen,
     viewportWidth: vp.width,
     viewportHeight: vp.height,
+    orientationLocked,
     toggleFullscreen,
+    requestLandscapeLock,
+    unlockOrientation,
   };
 }

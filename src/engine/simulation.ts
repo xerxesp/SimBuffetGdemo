@@ -717,6 +717,9 @@ export function addFloatingText(
   color: string,
   size = 14
 ) {
+  if (world.floatingTexts.length >= 24) {
+    world.floatingTexts.shift();
+  }
   world.floatingTexts.push({
     id: nextUid('ft'),
     x,
@@ -752,7 +755,11 @@ function spawnParticles(
   kind: GameWorld['particles'][number]['kind'],
   count = 4
 ) {
+  const maxParticles = 90;
   for (let i = 0; i < count; i++) {
+    if (world.particles.length >= maxParticles) {
+      world.particles.shift();
+    }
     const angle = Math.random() * Math.PI * 2;
     const speed = kind === 'STEAM' ? 10 + Math.random() * 14 : 24 + Math.random() * 34;
     world.particles.push({
@@ -1513,6 +1520,9 @@ function completeTaskStep(
       addFloatingText(world, cx, cy - 28, `熟食热菜出锅 +${add}`, '#FB923C', 12);
       return true;
     }
+
+    case 'REST_BREAK':
+      return true;
   }
 }
 
@@ -2537,8 +2547,82 @@ function advanceActorTasks(
   }
 }
 
+function updateStaffRestingBehavior(world: GameWorld, dt: number) {
+  const usedSeats = new Set<number>();
+  for (const s of world.staff) {
+    if (s.isResting && typeof s.restSeatIndex === 'number') {
+      usedSeats.add(s.restSeatIndex);
+    }
+  }
+
+  const maxResting = Math.min(4, Math.max(1, Math.floor((world.staff.length + 1) / 2)));
+  let restingCount = usedSeats.size;
+  const isBreakFriendlyPhase = world.phase === 'PREP' || world.phase === 'CLOSING';
+
+  for (const s of world.staff) {
+    if (s.isResting) {
+      s.restTimer = (s.restTimer ?? 0) + dt;
+      // Recover morale and relieve fatigue steadily while seated at the Backstage Restroom / Lounge break table
+      const loungeBonus = s.restRoomId === 'restroom' ? 1.05 : 1.18;
+      s.morale = Math.min(100, s.morale + 5.8 * loungeBonus * dt);
+      s.fatigue = Math.max(0, s.fatigue - 8.5 * loungeBonus * dt);
+      s.activeTaskLabel =
+        s.restRoomId === 'restroom'
+          ? '后场茶歇区休整 · 恢复士气'
+          : '员工茶室休整 · 恢复精力';
+
+      const recoveredEnough =
+        (s.morale >= 92 && s.fatigue <= 18 && (s.restTimer ?? 0) >= 3.5) ||
+        (world.rushHourActive && s.morale >= 72 && s.fatigue <= 34 && (s.restTimer ?? 0) >= 2.5);
+      if (recoveredEnough) {
+        if (typeof s.restSeatIndex === 'number') usedSeats.delete(s.restSeatIndex);
+        s.isResting = false;
+        s.restTimer = 0;
+        s.restSeatIndex = undefined;
+        s.restRoomId = undefined;
+        s.activeTaskLabel = '休整完毕 · 返回岗位';
+        restingCount = Math.max(0, restingCount - 1);
+      }
+      continue;
+    }
+
+    // Enter resting break when low morale or high fatigue (never interrupt carrying or active work!)
+    const needsBreak = isBreakFriendlyPhase
+      ? s.morale < 86 || s.fatigue >= 28
+      : s.morale < 64 || s.fatigue >= 52;
+    if (
+      needsBreak &&
+      restingCount < maxResting &&
+      s.carrying === 'NONE' &&
+      s.taskQueue.length === 0
+    ) {
+      // Pick open seat: 0,1 = Backstage Restroom break table; 2,3 = Dormitory tea lounge
+      let seatIdx = -1;
+      for (let i = 0; i < 4; i++) {
+        if (!usedSeats.has(i)) {
+          seatIdx = i;
+          break;
+        }
+      }
+      if (seatIdx >= 0) {
+        usedSeats.add(seatIdx);
+        restingCount++;
+        s.isResting = true;
+        s.restTimer = 0;
+        s.restSeatIndex = seatIdx;
+        s.restRoomId = seatIdx < 2 ? 'restroom' : 'dormitory';
+        s.activeTaskLabel =
+          s.restRoomId === 'restroom'
+            ? '前往后场茶歇桌休整'
+            : '前往员工茶室休整';
+      }
+    }
+  }
+}
+
 function assignStaffTasks(world: GameWorld, dt: number) {
   for (const s of world.staff) {
+    if (s.isResting) continue;
     if (s.taskQueue.length > 0) continue;
 
     if (s.carrying === 'DIRTY_DISHES') {
@@ -3240,8 +3324,8 @@ export function openShopForBusiness(world: GameWorld): boolean {
     world.player.activeTaskLabel = '开门迎客中 · 点击工位/餐桌或使用方向键';
   }
   sound.playOpenShop();
-  addFloatingText(world, CANVAS_WIDTH / 2, 180, `第 ${world.day} 天正式开门迎客！`, '#F1BE51', 18);
-  addAlert(world, `11:00 挂牌开市！第 ${world.day} 天正式开始营业。`, 'info');
+  addFloatingText(world, CANVAS_WIDTH / 2, 180, `第 ${world.day} 周正式开门迎客！`, '#F1BE51', 18);
+  addAlert(world, `11:00 挂牌开市！第 ${world.day} 周正式开始营业。`, 'info');
   return true;
 }
 
@@ -3281,7 +3365,7 @@ export function enterClosingPhase(world: GameWorld) {
   addAlert(
     world,
     isInspectionNight
-      ? `【半月联合检查】第 ${world.day} 天已闭店！请尽快收净脏桌脏碗、巡检设备与冷库备货，点击「手动打烊结算」时检查组将正式进店核查！`
+      ? `【双周联合检查】第 ${world.day} 周已闭店！请尽快收净脏桌脏碗、巡检设备与冷库备货，点击「手动打烊结算」时检查组将正式进店核查！`
       : '22:00 已进入闭店收尾！可点击员工交谈、在后场「冷链库房」补购库存，收尾妥当后点击右下角「手动打烊结算」。',
     'warning'
   );
@@ -3302,7 +3386,7 @@ export function completeClosingAndSettle(world: GameWorld, manualEarly = false):
     addAlert(world, '闭店清场整洁无遗漏！获得打烊卫生奖励 +6。', 'success');
   } else if (manualEarly) {
     world.closingCleanBonusAwarded = false;
-    addAlert(world, '已手动提前结账，未清理的脏桌与餐具将留待明日开店前处理。', 'info');
+    addAlert(world, '已手动提前结账，未清理的脏桌与餐具将留待下周开店前处理。', 'info');
   }
 
   // Trigger Half-Month Periodic Joint Inspection every 15 days after closing!
@@ -3556,7 +3640,7 @@ export function startNextDay(world: GameWorld) {
 
   if (world.day % INSPECTION_INTERVAL_DAYS === 0) {
     reports.unshift(
-      `【半月检查预告】今天是第 ${world.day} 天，今晚闭店后联合检查组将查验设备运行、卫生洁净与冷链备货，请提前检修巡查！`
+      `【双周检查预告】本周是第 ${world.day} 周，打烊闭店后联合检查组将查验设备运行、卫生洁净与冷链备货，请提前检修巡查！`
     );
   }
   world.pendingOrders = remainingOrders;
@@ -3605,7 +3689,7 @@ export function startNextDay(world: GameWorld) {
   }
   addAlert(
     world,
-    `第 ${world.year} 年${getSeasonDef(world.season).shortName}季 · 第 ${world.day} 天「开店前准备」开始！可配置菜品/餐位、触发特聘伙伴剧情或巡视7大场馆。`,
+    `第 ${world.year} 年${getSeasonDef(world.season).shortName}季 · 第 ${world.day} 周「开店前准备」开始！可配置菜品/餐位、触发特聘伙伴剧情或巡视7大场馆。`,
     'info'
   );
   saveGameToSlot(world, 'auto');
@@ -4188,9 +4272,11 @@ export function tickWorld(world: GameWorld, rawDt: number) {
     }
   }
 
-  // 9. Update Staff AI & movement
+  // 9. Update Staff Resting / Morale Recovery & AI movement
+  updateStaffRestingBehavior(world, dt);
   assignStaffTasks(world, dt);
   for (const s of world.staff) {
+    if (s.isResting) continue;
     const sAdapter = {
       isPlayer: false,
       staff: s,
@@ -4220,7 +4306,11 @@ export function tickWorld(world: GameWorld, rawDt: number) {
   // 10. Manual closing settlement only (no auto-settle when clean!)
   if (isPlaying) {
     for (const s of world.staff) {
-      s.fatigue = Math.min(100, s.fatigue + 0.16 * dt);
+      if (s.isResting) continue;
+      s.fatigue = Math.min(100, s.fatigue + 0.24 * dt);
+      if (s.fatigue >= 45) {
+        s.morale = Math.max(28, s.morale - 0.35 * dt);
+      }
     }
   }
 
@@ -4978,7 +5068,7 @@ export function hireCandidate(world: GameWorld, candidateId: string): boolean {
     id: nextUid('ord'),
     type: 'HIRE_STAFF',
     title: `新员工报到 · ${cand.name}`,
-    detail: `${meta.title}（${cand.tier}星）将于明日开店前到岗`,
+    detail: `${meta.title}（${cand.tier}星）将于下周开店前到岗`,
     daysRemaining: 1,
     totalDays: 1,
     cost: cand.hireCost,
@@ -4986,7 +5076,7 @@ export function hireCandidate(world: GameWorld, candidateId: string): boolean {
   });
 
   sound.playHireStamp();
-  addAlert(world, `已签约 ${cand.name}（${meta.title}），预计明日开店前正式报到上岗！`, 'success');
+  addAlert(world, `已签约 ${cand.name}（${meta.title}），预计下周开店前正式报到上岗！`, 'success');
   return true;
 }
 
@@ -5021,7 +5111,7 @@ export function promoteStaff(world: GameWorld, staffId: string): boolean {
     id: nextUid('ord'),
     type: 'PROMOTE_STAFF',
     title: `员工深造 · ${s.name}`,
-    detail: `晋升至 ${nextTier} 星，明日开店前学成生效`,
+    detail: `晋升至 ${nextTier} 星，下周开店前学成生效`,
     daysRemaining: 1,
     totalDays: 1,
     cost: upgradeCost,
@@ -5030,7 +5120,7 @@ export function promoteStaff(world: GameWorld, staffId: string): boolean {
   });
 
   sound.playHireStamp();
-  addAlert(world, `已为 ${s.name} 安排 ${nextTier} 星特训深造，明日开店前正式晋升！`, 'success');
+  addAlert(world, `已为 ${s.name} 安排 ${nextTier} 星特训深造，下周开店前正式晋升！`, 'success');
   return true;
 }
 
@@ -5046,14 +5136,14 @@ export function fireStaff(world: GameWorld, staffId: string) {
     id: nextUid('ord'),
     type: 'FIRE_STAFF',
     title: `离职交接 · ${s.name}`,
-    detail: `今日闭店后完成交接，明日不再计薪`,
+    detail: `本周闭店后完成交接，下周不再计薪`,
     daysRemaining: 1,
     totalDays: 1,
     cost: 0,
     staffId: s.id,
   });
   sound.playClick();
-  addAlert(world, `已通知 ${s.name} 办理离职交接，今日班次结束后生效。`, 'info');
+  addAlert(world, `已通知 ${s.name} 办理离职交接，本周班次结束后生效。`, 'info');
 }
 
 export function cancelPendingFire(world: GameWorld, staffId: string) {
@@ -5154,7 +5244,7 @@ export function upgradeShopLevel(world: GameWorld): boolean {
     id: nextUid('ord'),
     type: 'UPGRADE_SHOP',
     title: `门店升级 · Lv.${nextCfg.level} ${nextCfg.title}`,
-    detail: `装潢施工需 ${leadDays} 天，竣工后开放新编制与更高品阶`,
+    detail: `装潢施工需 ${leadDays} 周，竣工后开放新编制与更高品阶`,
     daysRemaining: leadDays,
     totalDays: leadDays,
     cost: nextCfg.upgradeCost,
@@ -5163,7 +5253,7 @@ export function upgradeShopLevel(world: GameWorld): boolean {
   sound.playHireStamp();
   addAlert(
     world,
-    `已委托施工队升级 Lv.${nextCfg.level}「${nextCfg.title}」，预计 ${leadDays} 天后开店前竣工！`,
+    `已委托施工队升级 Lv.${nextCfg.level}「${nextCfg.title}」，预计 ${leadDays} 周后开店前竣工！`,
     'success'
   );
   return true;

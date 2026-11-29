@@ -1,4 +1,4 @@
-import { Maximize2, Minimize2, Monitor, Music, Sliders, Smartphone, Volume2, VolumeX, X } from 'lucide-react';
+import { Lock, Maximize2, Minimize2, Monitor, Music, Sliders, Smartphone, Unlock, Volume2, VolumeX, X } from 'lucide-react';
 import { DevicePlatform } from '../hooks/useMobileDevice';
 import { PWAInstallState } from '../hooks/usePWAInstall';
 import { SeasonId, WeatherId } from '../types/game';
@@ -73,28 +73,28 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4 mobile-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="game-panel w-full max-w-2xl max-h-[92dvh] rounded-xl overflow-hidden text-[#F7EFE2] flex flex-col">
+      <div className="game-panel mobile-modal-window w-full max-w-2xl max-h-[94dvh] rounded-xl overflow-hidden text-[#F7EFE2] flex flex-col">
         {/* Header */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-gradient-to-b from-[#331f15] to-[#1d110c] border-b-2 border-[#b58942] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5">
-            <Sliders className="w-5 h-5 text-[#E8C97A]" />
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-[#FFF6E5]">游戏设置</h2>
+        <div className="px-3.5 sm:px-6 py-2.5 sm:py-4 bg-gradient-to-b from-[#331f15] to-[#1d110c] border-b-2 border-[#b58942] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2">
+            <Sliders className="w-4 h-4 sm:w-5 sm:h-5 text-[#E8C97A]" />
+            <h2 className="font-display text-lg sm:text-2xl font-bold text-[#FFF6E5]">游戏设置</h2>
           </div>
           <button
             onClick={onClose}
-            className="game-btn-wood min-w-[40px] min-h-[40px] p-2 rounded-lg flex items-center justify-center cursor-pointer"
+            className="game-btn-wood min-w-[38px] min-h-[38px] p-1.5 sm:p-2 rounded-lg flex items-center justify-center cursor-pointer"
             aria-label="关闭设置"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 overflow-y-auto touch-scroll flex-1">
+        <div className="p-3.5 sm:p-6 space-y-4 sm:space-y-6 overflow-y-auto touch-scroll flex-1">
           {/* 1. Audio Mixer (Master + BGM + SFX) */}
           <section className="space-y-3">
             <div className="flex items-center justify-between gap-2">
@@ -373,8 +373,33 @@ export function SettingsModal({
               )}
             </div>
 
-            <div className="game-inset px-4 py-3.5 rounded-lg space-y-3">
-              <div className="flex flex-wrap items-center gap-2.5">
+            <div className="game-inset px-3.5 sm:px-4 py-3 rounded-lg space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    sound.playClick();
+                    update({ lockLandscape: !settings.lockLandscape });
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap transition-colors ${
+                    settings.lockLandscape
+                      ? 'bg-[#3d291c] border border-[#E8C97A] text-[#FDE68A]'
+                      : 'game-btn-wood text-[#DFCDB6]'
+                  }`}
+                >
+                  {settings.lockLandscape ? (
+                    <>
+                      <Lock className="w-3.5 h-3.5" />
+                      移动端横屏锁定：已开启
+                    </>
+                  ) : (
+                    <>
+                      <Unlock className="w-3.5 h-3.5" />
+                      移动端横屏锁定：已关闭
+                    </>
+                  )}
+                </button>
+
                 {canFullscreen && onToggleFullscreen && (
                   <button
                     type="button"
@@ -382,7 +407,7 @@ export function SettingsModal({
                       sound.playClick();
                       onToggleFullscreen();
                     }}
-                    className="game-btn-wood inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[42px] rounded-lg text-xs font-semibold text-[#F6DA8D] cursor-pointer whitespace-nowrap"
+                    className="game-btn-wood inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-lg text-xs font-semibold text-[#F6DA8D] cursor-pointer whitespace-nowrap"
                   >
                     {isFullscreen ? (
                       <>
@@ -411,12 +436,12 @@ export function SettingsModal({
 
               <div className="text-[11px] text-[#C5AE92] leading-relaxed space-y-1 border-t border-[#4a2f1d] pt-2.5">
                 <div>
-                  <strong className="text-[#E8C97A]">触控手势：</strong>
-                  单指滑动平移全景厅堂与后场；双指捏合自由缩放视角；轻点工位、员工或后场房间即可直接互动。
+                  <strong className="text-[#E8C97A]">触控与横屏锁定：</strong>
+                  移动端默认锁定横屏体验以获得完整全景视野；单指滑动平移全景厅堂与后场，双指捏合自由缩放视角。
                 </div>
                 <div>
                   <strong className="text-[#99F6E4]">跨端建议：</strong>
-                  苹果 iOS Safari 可通过「分享 → 添加到主屏幕」获得全屏无地址栏体验；华为鸿蒙/EMUI 与安卓浏览器支持沉浸全屏及桌面图标安装，横竖屏均可自动适配。
+                  苹果 iOS Safari 可通过「分享 → 添加到主屏幕」获得全屏无地址栏体验；华为鸿蒙/EMUI 与安卓浏览器支持横屏锁定、沉浸全屏及桌面图标安装。
                 </div>
               </div>
             </div>

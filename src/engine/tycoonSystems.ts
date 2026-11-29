@@ -291,8 +291,8 @@ export function launchMarketingCampaign(
   pushTycoonAlert(
     world,
     def.cost < 0
-      ? `已启动「${def.name}」：储值金 +¥${Math.abs(def.cost)} 已即刻到账！（持续 ${def.durationDays} 天）`
-      : `已启动「${def.name}」（花费 ¥${def.cost}，持续 ${def.durationDays} 天）！${def.summary}`,
+      ? `已启动「${def.name}」：储值金 +¥${Math.abs(def.cost)} 已即刻到账！（持续 ${def.durationDays} 周）`
+      : `已启动「${def.name}」（花费 ¥${def.cost}，持续 ${def.durationDays} 周）！${def.summary}`,
     'success'
   );
   return true;

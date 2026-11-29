@@ -83,14 +83,14 @@ export function BusinessHubModal({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4">
-      <div className="game-panel w-full max-w-4xl rounded-xl p-4 sm:p-6 text-[#F7EFE2] flex flex-col max-h-[92dvh]">
+    <div className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4 mobile-modal-backdrop">
+      <div className="game-panel mobile-modal-window w-full max-w-4xl rounded-xl p-3 sm:p-6 text-[#F7EFE2] flex flex-col max-h-[93dvh]">
         {/* Header */}
-        <div className="flex items-start sm:items-center justify-between gap-3 pb-3 sm:pb-3.5 border-b border-[#593b25]">
+        <div className="flex items-start sm:items-center justify-between gap-2.5 sm:gap-3 pb-2.5 sm:pb-3.5 border-b border-[#593b25]">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-[#E8C97A] shrink-0" />
-              <h2 className="font-display text-lg sm:text-xl font-bold text-[#FFF6E5] truncate">
+              <h2 className="font-display text-base sm:text-xl font-bold text-[#FFF6E5] truncate">
                 商战经营总台 · 营销 · 装潢 · 榜单与复盘
               </h2>
             </div>
@@ -101,7 +101,7 @@ export function BusinessHubModal({
               </span>
               <span className="inline-flex items-center gap-1 font-semibold" style={{ color: weatherDef.color }}>
                 <WeatherSvgIcon weather={world.weather} className="w-4 h-4 shrink-0" />
-                今日天气：{weatherDef.name}
+                本周天气：{weatherDef.name}
               </span>
               {world.holiday !== 'NONE' && (
                 <span className="inline-flex items-center gap-1 font-bold" style={{ color: holidayDef.color }}>
@@ -159,7 +159,7 @@ export function BusinessHubModal({
                   {world.activeMarketing ? (
                     <div className="mt-1">
                       <div className="text-sm font-bold text-[#F6DA8D]">
-                        {world.activeMarketing.name}（剩余 {world.activeMarketing.daysRemaining} 天）
+                        {world.activeMarketing.name}（剩余 {world.activeMarketing.daysRemaining} 周）
                       </div>
                       <div className="text-xs text-[#DFCDB6] mt-0.5">
                         客流 ×{world.activeMarketing.customerRateMult}
@@ -179,7 +179,7 @@ export function BusinessHubModal({
                 </div>
 
                 <div className="game-inset rounded-lg p-3.5">
-                  <div className="text-[11px] text-[#C5AE92] font-semibold">今日天气与街区态势</div>
+                  <div className="text-[11px] text-[#C5AE92] font-semibold">本周天气与街区态势</div>
                   <div className="mt-1 text-xs text-[#EFE2D0] leading-relaxed flex items-start gap-2">
                     <WeatherSvgIcon weather={world.weather} className="w-5 h-5 shrink-0 mt-0.5" />
                     <span>
@@ -191,7 +191,7 @@ export function BusinessHubModal({
                   </div>
                   {world.activeRivalEvent && (
                     <div className="mt-1.5 text-xs text-[#FCA5A5] font-medium">
-                      ⚔ 商战冲击：{world.activeRivalEvent.title}（剩余 {world.activeRivalEvent.daysRemaining} 天）
+                      ⚔ 商战冲击：{world.activeRivalEvent.title}（剩余 {world.activeRivalEvent.daysRemaining} 周）
                     </div>
                   )}
                 </div>
@@ -273,10 +273,10 @@ export function BusinessHubModal({
                     <Landmark className="w-5 h-5 text-[#E8C97A]" />
                     <div>
                       <h3 className="font-display font-bold text-sm text-[#FFF6E5]">
-                        港湾小微商户应急周转贷（年化 10% · 5日等额扣还）
+                        港湾小微商户应急周转贷（年化 10% · 5周等额扣还）
                       </h3>
                       <p className="text-xs text-[#C5AE92]">
-                        面临扩建缺钱、台风囤货或资金逼近破产红线时，可瞬时放款周转，每晚打烊自动扣分期，亦可随时提前结清。
+                        面临扩建缺钱、台风囤货或资金逼近破产红线时，可瞬时放款周转，每周打烊自动扣分期，亦可随时提前结清。
                       </p>
                     </div>
                   </div>
@@ -289,10 +289,10 @@ export function BusinessHubModal({
                   <div className="mt-3 p-3 rounded bg-[#21120b] border border-[#b58942] flex flex-wrap items-center justify-between gap-3">
                     <div className="text-xs space-y-0.5">
                       <div className="text-[#F6DA8D] font-bold">
-                        待还本息：¥{world.loan.remainingPrincipal}（剩余 {world.loan.daysRemaining} 期）
+                        待还本息：¥{world.loan.remainingPrincipal}（剩余 {world.loan.daysRemaining} 周）
                       </div>
                       <div className="text-[#C5AE92]">
-                        每晚打烊结算自动扣款 ¥{world.loan.dailyInstallment}
+                        每周打烊结算自动扣款 ¥{world.loan.dailyInstallment}
                       </div>
                     </div>
                     <button
@@ -320,7 +320,7 @@ export function BusinessHubModal({
                         <Coins className="w-4 h-4 text-[#E8C97A]" />
                       </div>
                       <div className="text-[11px] text-[#C5AE92] mt-1">
-                        应还总额 ¥440 · 分 5 晚每晚扣 ¥88
+                        应还总额 ¥440 · 分 5 周每周扣 ¥88
                       </div>
                     </button>
 
@@ -335,7 +335,7 @@ export function BusinessHubModal({
                         <Coins className="w-4 h-4 text-[#F6DA8D]" />
                       </div>
                       <div className="text-[11px] text-[#C5AE92] mt-1">
-                        应还总额 ¥880 · 分 5 晚每晚扣 ¥176
+                        应还总额 ¥880 · 分 5 周每周扣 ¥176
                       </div>
                     </button>
                   </div>
@@ -449,7 +449,7 @@ export function BusinessHubModal({
                   <Swords className="w-5 h-5 text-[#FCA5A5] shrink-0 mt-0.5" />
                   <div className="text-xs">
                     <div className="font-bold text-[#FECACA]">
-                      街区竞争动态：{world.activeRivalEvent.title}（剩余 {world.activeRivalEvent.daysRemaining} 天）
+                      街区竞争动态：{world.activeRivalEvent.title}（剩余 {world.activeRivalEvent.daysRemaining} 周）
                     </div>
                     <p className="text-[#FCA5A5]/90 mt-0.5">{world.activeRivalEvent.effectDesc}</p>
                   </div>
@@ -552,11 +552,11 @@ export function BusinessHubModal({
               <div className="game-card rounded-lg p-4">
                 <div className="flex items-center justify-between mb-3">
                   <h3 className="font-display font-bold text-sm text-[#E8C97A]">
-                    近 7 日营收与净利润趋势
+                    近 7 周营收与净利润趋势
                   </h3>
                   <div className="flex items-center gap-3 text-[11px] text-[#C5AE92]">
                     <span className="inline-flex items-center gap-1">
-                      <span className="w-2.5 h-2.5 bg-[#E8C97A] inline-block" /> 日营收
+                      <span className="w-2.5 h-2.5 bg-[#E8C97A] inline-block" /> 周营收
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <span className="w-2.5 h-2.5 bg-[#34D399] inline-block" /> 净盈利
@@ -569,7 +569,7 @@ export function BusinessHubModal({
 
                 {recentDays.length === 0 ? (
                   <div className="py-8 text-center text-xs text-[#9C8168]">
-                    完成首日打烊结算后，此处将自动绘制每日经营曲线与盈亏复盘。
+                    完成首周打烊结算后，此处将自动绘制每周经营曲线与盈亏复盘。
                   </div>
                 ) : (
                   <div className="grid grid-cols-7 gap-2 items-end h-44 pt-4 border-b border-[#4a2f1d] pb-2">
@@ -585,7 +585,7 @@ export function BusinessHubModal({
                         <div
                           key={rec.day}
                           className="flex flex-col items-center justify-end h-full gap-1"
-                          title={`第${rec.day}天（${wDef.shortName}）· 营收 ¥${rec.revenue} · 成本 ¥${rec.cost} · 净利 ${rec.profit >= 0 ? '+' : ''}¥${rec.profit} · 接待 ${rec.guests} 桌`}
+                          title={`第${rec.day}周（${wDef.shortName}）· 营收 ¥${rec.revenue} · 成本 ¥${rec.cost} · 净利 ${rec.profit >= 0 ? '+' : ''}¥${rec.profit} · 接待 ${rec.guests} 桌`}
                         >
                           <div className="text-[10px] font-mono-num text-[#DFCDB6]">
                             {rec.profit >= 0 ? `+${rec.profit}` : rec.profit}
@@ -603,7 +603,7 @@ export function BusinessHubModal({
                             />
                           </div>
                           <div className="text-[11px] font-mono-num text-[#C5AE92]">
-                            D{rec.day}
+                            W{rec.day}
                           </div>
                         </div>
                       );
@@ -653,7 +653,7 @@ export function BusinessHubModal({
                   </h3>
                   <ul className="text-xs text-[#DFCDB6] space-y-2 leading-relaxed">
                     <li>
-                      • <strong className="text-[#FFF6E5]">库存把控</strong>：观察左侧畅销榜前 3 菜品，在每日闭店后优先于冷链库房加购，或雇佣「库存采购员」自动补齐，杜绝断菜赔付。
+                      • <strong className="text-[#FFF6E5]">库存把控</strong>：观察左侧畅销榜前 3 菜品，在每周闭店后优先于冷链库房加购，或雇佣「库存采购员」自动补齐，杜绝断菜赔付。
                     </li>
                     <li>
                       • <strong className="text-[#FFF6E5]">天气与节庆套利</strong>：「休渔开海季」进货 75 折最宜囤积昂贵海鲜；「雪天/台风/跨年夜」客流暴增，宜提前备足洁净餐具与熟食。

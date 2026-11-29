@@ -191,8 +191,8 @@ export function EndingEpilogueModal({
           : Compass;
 
   return (
-    <div className="fixed inset-0 z-50 h-[100dvh] bg-[#090503]/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-5">
-      <div className="relative game-panel w-[97vw] max-w-6xl h-[93dvh] sm:h-[92dvh] max-h-[820px] rounded-xl overflow-hidden flex flex-col text-[#F7EFE2] shadow-2xl border-2 border-[#c9a45c]">
+    <div className="fixed inset-0 z-50 h-[100dvh] bg-[#090503]/95 backdrop-blur-md flex items-center justify-center p-2 sm:p-5 mobile-modal-backdrop">
+      <div className="relative game-panel mobile-modal-window-fixed w-[97vw] max-w-6xl h-[93dvh] sm:h-[92dvh] max-h-[820px] rounded-xl overflow-hidden flex flex-col text-[#F7EFE2] shadow-2xl border-2 border-[#c9a45c]">
         <ChaoshanCornerOrnament className="absolute top-1.5 left-1.5 z-30 w-6 h-6 opacity-85" />
         <ChaoshanCornerOrnament className="absolute top-1.5 right-1.5 z-30 w-6 h-6 rotate-90 opacity-85" />
         {/* Top Compact Cinema Header */}

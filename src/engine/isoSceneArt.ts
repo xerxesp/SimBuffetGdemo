@@ -1111,9 +1111,7 @@ function drawWovenWelcomeCarpet(
           ? { outer: '#1C5662', outerStroke: '#0E323A', mid: '#266C78', gold: '#E8D2A0', inner: '#205D68', medFill: 'rgba(182, 240, 232, 0.18)', medStroke: 'rgba(232, 210, 160, 0.54)' }
           : { outer: '#7D2820', outerStroke: '#4A1510', mid: '#963228', gold: '#D9B166', inner: '#8A2B22', medFill: 'rgba(217, 177, 102, 0.14)', medStroke: 'rgba(232, 201, 122, 0.42)' };
 
-  // Subtle carpet drop shadow
-  drawIsoQuadFlat(ctx, wx + 2, wy + 2, w, d, 0.2, 'rgba(24, 12, 8, 0.24)');
-  // Outer border
+  // Outer border (flush woven mat seated directly on floorboards without mismatched rectangular shadow box)
   drawIsoQuadFlat(ctx, wx, wy, w, d, 0.42, palette.outer, palette.outerStroke, 1.15);
   // Inner trim line
   drawIsoQuadFlat(ctx, wx + 5, wy + 5, w - 10, d - 10, 0.48, palette.mid, palette.gold, 1.0);
@@ -1166,14 +1164,15 @@ function drawWindowSunbeamEast(
   warmDusk: boolean
 ) {
   if (strength <= 0.04) return;
-  const p0 = w2i(4, wyStart, 0.35);
-  const p1 = w2i(4, wyStart + spanY, 0.35);
-  const p2 = w2i(4 + reachX, wyStart + spanY + reachX * 0.26, 0.35);
-  const p3 = w2i(4 + reachX, wyStart + reachX * 0.26, 0.35);
+  const clampedReach = Math.min(reachX, 118);
+  const p0 = w2i(4, wyStart + 4, 0.35);
+  const p1 = w2i(4, wyStart + spanY - 4, 0.35);
+  const p2 = w2i(4 + clampedReach, wyStart + spanY + clampedReach * 0.22, 0.35);
+  const p3 = w2i(4 + clampedReach, wyStart + clampedReach * 0.22, 0.35);
   const grad = ctx.createLinearGradient(p0.x, p0.y, p2.x, p2.y);
   const rgb = warmDusk ? '255, 198, 118' : '255, 240, 196';
-  grad.addColorStop(0, `rgba(${rgb}, ${(0.22 * strength).toFixed(3)})`);
-  grad.addColorStop(0.58, `rgba(${rgb}, ${(0.08 * strength).toFixed(3)})`);
+  grad.addColorStop(0, `rgba(${rgb}, ${(0.14 * strength).toFixed(3)})`);
+  grad.addColorStop(0.5, `rgba(${rgb}, ${(0.05 * strength).toFixed(3)})`);
   grad.addColorStop(1, `rgba(${rgb}, 0)`);
   drawPoly(ctx, [p0, p1, p2, p3], grad);
 }
@@ -1487,6 +1486,24 @@ export function drawIsoSceneFloors(
     0.95
   );
 
+  // Solid carved granite entrance threshold bridge sealing the gap (y=frontH..ver.y) directly beneath the signboard gate
+  drawIsoBoxFlat(
+    ctx,
+    entrance.gateLeftX - 4,
+    frontH - 2,
+    entrance.gateSpan + 8,
+    Math.max(10, ver.y - frontH + 6),
+    2.2,
+    {
+      top: isSnowVer ? '#D4E4EC' : '#B5AA97',
+      left: '#7C7466',
+      right: '#5E574C',
+      stroke: INK,
+      lineWidth: 0.9,
+    },
+    -1.6
+  );
+
   // Weather & seasonal surface details distributed across the full length of the exterior entrance veranda!
   const verTime = atmo?.timeSec ?? 0;
   const lengthFactor = Math.max(1, Math.round(ver.w / 240));
@@ -1642,12 +1659,12 @@ export function drawIsoSceneFloors(
   drawWallBaseAO(ctx, 328, 362 + backstageOffsetY, 12, 280, false);
   drawWallBaseAO(ctx, 640, 362 + backstageOffsetY, 12, 280, false);
 
-  // 5. Volumetric Diagonal Sunlight Shafts from West Lattice Windows (daytime / golden hour)
+  // 5. Volumetric Diagonal Sunlight Shafts from West Lattice Windows (kept clear of entrance signboard & reception)
   if (sunStrength > 0.08) {
-    drawWindowSunbeamEast(ctx, 290, 86, 175, sunStrength, isWarmDusk);
-    drawWindowSunbeamEast(ctx, 456, 86, 175, sunStrength, isWarmDusk);
+    drawWindowSunbeamEast(ctx, 290, 86, 118, sunStrength, isWarmDusk);
+    drawWindowSunbeamEast(ctx, 444, 72, 92, sunStrength * 0.78, isWarmDusk);
     if (frontH > CANVAS_HEIGHT) {
-      drawWindowSunbeamEast(ctx, CANVAS_HEIGHT + 34, 86, 175, sunStrength, isWarmDusk);
+      drawWindowSunbeamEast(ctx, CANVAS_HEIGHT + 34, 86, 110, sunStrength, isWarmDusk);
     }
   }
 

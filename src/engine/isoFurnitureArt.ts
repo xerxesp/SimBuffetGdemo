@@ -859,10 +859,7 @@ export function drawIsoReceptionDesk(
   const w = rec.w;
   const d = rec.h;
 
-  // Soft contact shadow
-  drawQuad(ctx, wx + 4, wy + 5, w, d, 0.1, 'rgba(20, 14, 10, 0.24)');
-
-  // Standalone Cantonese-harbor mahogany & brass Reception Desk isometric sprite (unified canonical scale!)
+  // Standalone Cantonese-harbor mahogany & brass Reception Desk isometric sprite (fitted contact shadow rendered by sprite)
   const drewSprite = drawIsoFurnitureSprite(ctx, 'RECEPTION', {
     topPt: w2i(wx, wy, 0),
     rightPt: w2i(wx + w, wy, 0),
@@ -1169,10 +1166,6 @@ export function drawIsoZonePad(
 
   const labelPos = w2i(pad.x + pad.w * 0.5, pad.y + pad.h * 0.5, 44);
 
-  // Subtle ambient contact shadow + crisp low stone pad border grounding every buffet island
-  drawQuad(ctx, pad.x + 4, pad.y + 5, pad.w, pad.h, 0.15, 'rgba(18, 12, 8, 0.24)');
-  drawQuad(ctx, pad.x + 1, pad.y + 1, pad.w - 2, pad.h - 2, 0.25, 'rgba(54, 38, 26, 0.16)', 'rgba(84, 58, 36, 0.42)', 0.85);
-
   const padFoot = {
     topPt: w2i(pad.x, pad.y, 0),
     rightPt: w2i(pad.x + pad.w, pad.y, 0),
@@ -1181,6 +1174,7 @@ export function drawIsoZonePad(
   };
 
   if (zoneId === 'live_seafood') {
+    drawQuad(ctx, pad.x + 3, pad.y + 4, pad.w - 2, pad.h - 2, 0.15, 'rgba(18, 12, 8, 0.2)');
     drawIsoTieredAquarium(ctx, pad.x + 2, pad.y + 2, pad.w - 4, pad.h - 4, timeSec, 2, isHovered);
   } else if (zoneId === 'ice_seafood') {
     const drewIceSprite = drawIsoFurnitureSprite(ctx, 'ICE_BUFFET', {
@@ -1542,9 +1536,6 @@ export function drawIsoTopKitchenStation(
   const sw = st.w - inset * 2;
   const topCenter = w2i(st.x, st.y, 44);
 
-  // Soft contact shadow
-  drawQuad(ctx, wx + 3, wy + 4, sw, st.h, 0.1, 'rgba(18, 12, 8, 0.22)');
-
   const topFoot = {
     topPt: w2i(wx, wy, 0),
     rightPt: w2i(wx + sw, wy, 0),
@@ -1792,7 +1783,6 @@ export function drawIsoBackstageRoomProps(
     // Tiered live holding aquarium + unified cold-storage insulated crates & produce cluster
     drawIsoTieredAquarium(ctx, x + 16, wy + 18, 140, 56, timeSec, 2);
 
-    drawQuad(ctx, x + 18, wy + 102, 148, 52, 0.1, 'rgba(18, 12, 8, 0.2)');
     const drewColdCrates = drawIsoFurnitureSprite(ctx, 'BACKSTAGE_COLD_CRATES', {
       ...makeFoot(x + 18, wy + 100, 148, 52),
       flipX: true,
@@ -1853,7 +1843,6 @@ export function drawIsoBackstageRoomProps(
     ctx.restore();
   } else if (room.id === 'hot_kitchen') {
     // Backstage Hot Kitchen: unified canonical Stove Range + Cold Prep Butcher Counter sprites
-    drawQuad(ctx, x + 22, wy + 28, 152, 48, 0.1, 'rgba(18, 12, 8, 0.2)');
     const drewBackStove = drawIsoFurnitureSprite(ctx, 'BROTH_KITCHEN', {
       ...makeFoot(x + 20, wy + 26, 152, 48),
       flipX: true,
@@ -1903,7 +1892,6 @@ export function drawIsoBackstageRoomProps(
     }
     ctx.restore();
 
-    drawQuad(ctx, x + 26, wy + 116, 118, 44, 0.1, 'rgba(18, 12, 8, 0.2)');
     const drewBackPrep = drawIsoFurnitureSprite(ctx, 'COLD_PREP', {
       ...makeFoot(x + 24, wy + 114, 118, 44),
       flipX: true,
@@ -1917,7 +1905,6 @@ export function drawIsoBackstageRoomProps(
     }
   } else if (room.id === 'dish_washroom') {
     // Backstage Dish Washroom: unified canonical Sink + Sterilizer Cabinet sprites
-    drawQuad(ctx, x + 22, wy + 28, 148, 50, 0.1, 'rgba(18, 12, 8, 0.2)');
     const drewBackSink = drawIsoFurnitureSprite(ctx, 'SINK', {
       ...makeFoot(x + 20, wy + 26, 148, 50),
       flipX: true,
@@ -1949,7 +1936,6 @@ export function drawIsoBackstageRoomProps(
     }
     ctx.restore();
 
-    drawQuad(ctx, x + 28, wy + 114, 92, 44, 0.1, 'rgba(18, 12, 8, 0.2)');
     const drewBackClean = drawIsoFurnitureSprite(ctx, 'CLEAN_RACK', {
       ...makeFoot(x + 26, wy + 112, 92, 44),
       flipX: true,
@@ -1974,7 +1960,6 @@ export function drawIsoBackstageRoomProps(
     ctx.fill();
   } else if (room.id === 'office') {
     // Manager Office: unified Mahogany Ledger Bookcase + Executive Desk & Banker's Lamp sprites
-    drawQuad(ctx, x + 20, wy + 18, 168, 36, 0.1, 'rgba(18, 12, 8, 0.22)');
     const drewBookcase = drawIsoFurnitureSprite(ctx, 'OFFICE_BOOKCASE', {
       ...makeFoot(x + 18, wy + 16, 168, 36),
       flipX: true,
@@ -1987,7 +1972,6 @@ export function drawIsoBackstageRoomProps(
       });
     }
 
-    drawQuad(ctx, x + 44, wy + 96, 124, 62, 0.1, 'rgba(18, 12, 8, 0.22)');
     const drewDesk = drawIsoFurnitureSprite(ctx, 'OFFICE_DESK', {
       ...makeFoot(x + 42, wy + 92, 124, 62),
       flipX: true,
@@ -2032,8 +2016,7 @@ export function drawIsoBackstageRoomProps(
     }
     ctx.restore();
   } else if (room.id === 'restroom') {
-    // Restroom: unified Celadon-Jade 3-Basin Handwashing Vanity + Twin Celadon Toilet Stalls!
-    drawQuad(ctx, x + 20, wy + 20, 190, 48, 0.1, 'rgba(18, 12, 8, 0.2)');
+    // Restroom: unified Celadon-Jade 3-Basin Handwashing Vanity + Twin Celadon Toilet Stalls + Cozy Staff Break Lounge!
     const drewVanity = drawIsoFurnitureSprite(ctx, 'RESTROOM_VANITY', {
       ...makeFoot(x + 18, wy + 18, 190, 48),
       flipX: true,
@@ -2047,7 +2030,6 @@ export function drawIsoBackstageRoomProps(
     }
 
     for (const sx of [x + 20, x + 106]) {
-      drawQuad(ctx, sx + 2, wy + 124, 72, 72, 0.1, 'rgba(18, 12, 8, 0.22)');
       const drewStall = drawIsoFurnitureSprite(ctx, 'RESTROOM_STALL', {
         ...makeFoot(sx, wy + 122, 72, 72),
         flipX: true,
@@ -2060,6 +2042,35 @@ export function drawIsoBackstageRoomProps(
         });
       }
     }
+
+    // Dedicated Backstage Restroom Staff Break Lounge (2 slatted wooden break chairs + tea break table with steaming teapot)
+    drawSlattedWoodenChair(ctx, x + 214, wy + 124, 22, 18, 'NORTH');
+    drawBox(ctx, x + 206, wy + 148, 52, 34, 18, {
+      top: '#C79362',
+      left: '#93623B',
+      right: '#6D4527',
+      stroke: INK,
+      lineWidth: 0.9,
+    });
+    // Ceramic teapot & two celadon teacups on the break table
+    const tp = w2i(x + 232, wy + 165, 19.5);
+    ctx.save();
+    ctx.fillStyle = '#B8E0D8';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.ellipse(tp.x, tp.y, 5.2, 3.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#E8F7F4';
+    ctx.beginPath();
+    ctx.arc(tp.x - 8, tp.y + 3, 2.2, 0, Math.PI * 2);
+    ctx.arc(tp.x + 8, tp.y + 3, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    drawSteamWisps(ctx, tp.x, tp.y - 3, timeSec * 0.72, 3.8, 0.72, '248, 250, 246');
+    drawSlattedWoodenChair(ctx, x + 220, wy + 188, 22, 18, 'SOUTH');
 
     // Living Restroom VFX: sparkling cleanliness star-glints (>= 65%) OR warning odor haze & wisps (< 55%)
     ctx.save();
@@ -2103,7 +2114,6 @@ export function drawIsoBackstageRoomProps(
     ctx.restore();
   } else if (room.id === 'equipment_room') {
     // Equipment Room: unified Chiller/Ice-Maker Machinery Unit + Copper Oil-Water Separator Tank!
-    drawQuad(ctx, x + 20, wy + 24, 174, 62, 0.1, 'rgba(18, 12, 8, 0.22)');
     const drewChiller = drawIsoFurnitureSprite(ctx, 'EQUIP_CHILLER', {
       ...makeFoot(x + 18, wy + 22, 174, 62),
       flipX: true,
@@ -2178,7 +2188,6 @@ export function drawIsoBackstageRoomProps(
     }
     ctx.restore();
 
-    drawQuad(ctx, x + 26, wy + 126, 134, 52, 0.1, 'rgba(18, 12, 8, 0.22)');
     const drewSeparator = drawIsoFurnitureSprite(ctx, 'EQUIP_SEPARATOR', {
       ...makeFoot(x + 24, wy + 124, 134, 52),
       flipX: true,
@@ -2201,7 +2210,6 @@ export function drawIsoBackstageRoomProps(
       [x + 18, '#E3BE74', '#B9924A'],
       [x + 144, '#CFA0A8', '#A3747C'],
     ] as const) {
-      drawQuad(ctx, bx + 2, wy + 24, 106, 54, 0.1, 'rgba(18, 12, 8, 0.22)');
       const drewBunk = drawIsoFurnitureSprite(ctx, 'DORM_BUNK_BED', {
         ...makeFoot(bx, wy + 20, 106, 54),
         flipX: true,
@@ -2211,7 +2219,6 @@ export function drawIsoBackstageRoomProps(
       }
     }
 
-    drawQuad(ctx, x + 78, wy + 128, 104, 58, 0.1, 'rgba(18, 12, 8, 0.18)');
     const drewTeaTable = drawIsoFurnitureSprite(ctx, 'DORM_TEA_TABLE', {
       ...makeFoot(x + 76, wy + 126, 104, 58),
       flipX: true,
@@ -2265,6 +2272,7 @@ export function drawIsoBackstageRoomProps(
         wx: room.npcX,
         wy: npcWy,
         archetype: isShen ? 'CHEF' : isSu ? 'HOST' : 'SERVER',
+        specialStaffId: room.sideStoryStaffId,
         bodyColor: isShen ? '#F7F3EA' : isSu ? '#7D3B4C' : '#53948B',
         trimColor: isSu ? '#E6C67A' : '#E8DFC8',
         pantsColor: isShen ? '#33363B' : '#354F4D',

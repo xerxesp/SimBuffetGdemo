@@ -19,10 +19,11 @@ import { getTechNodeDef } from './policyAndTechConfig';
 
 import titleKeyartImg from '../assets/images/hotpot_title_keyart_1795580644561.jpg';
 import portraitLinXiImg from '../assets/images/vn_portrait_lin_xi_1795709046807.jpg';
-import portraitShenZhiweiImg from '../assets/images/portrait_shen_zhiwei_1795600827822.jpg';
+import portraitShenZhiweiImg from '../assets/images/vn_portrait_shen_zhiwei_1795855898396.jpg';
 import portraitSuXingyaoImg from '../assets/images/vn_portrait_su_xingyao_1795709048705.jpg';
-import portraitElderChenImg from '../assets/images/portrait_elder_chen_1795600831785.jpg';
-import portraitCriticEditorImg from '../assets/images/portrait_critic_editor_1795600833176.jpg';
+import portraitElderChenImg from '../assets/images/vn_portrait_elder_chen_1795855901887.jpg';
+import portraitCriticEditorImg from '../assets/images/vn_portrait_critic_editor_1795855903103.jpg';
+import portraitRivalTycoonImg from '../assets/images/vn_portrait_rival_tycoon_1795855906893.jpg';
 import portraitHarborHeirImg from '../assets/images/vn_portrait_lin_chaosheng_1795709046048.jpg';
 import portraitHotelDirectorImg from '../assets/images/vn_portrait_su_wanqing_1795709045889.jpg';
 import portraitBrothArtisanImg from '../assets/images/vn_portrait_lu_tieguo_1795709048996.jpg';
@@ -35,6 +36,7 @@ export const NPC_PORTRAIT_URLS = {
   su_xingyao: portraitSuXingyaoImg,
   elder_chen: portraitElderChenImg,
   critic_editor: portraitCriticEditorImg,
+  rival_tycoon: portraitRivalTycoonImg,
 } as const;
 
 export function resolveSpeakerPortrait(
@@ -61,7 +63,25 @@ export function resolveSpeakerPortrait(
     return { url: NPC_PORTRAIT_URLS.su_xingyao, side: 'right', isManager: false };
   }
   if (
+    name.includes('御龙湾') ||
+    name.includes('蓝鲸') ||
+    name.includes('金港湾') ||
+    name.includes('集团') ||
+    name.includes('资本') ||
+    name.includes('招商') ||
+    name.includes('大亨') ||
+    name.includes('会长') ||
+    name.includes('东家') ||
+    name.includes('投资') ||
+    name.includes('同行') ||
+    name.includes('商帮')
+  ) {
+    return { url: NPC_PORTRAIT_URLS.rival_tycoon, side: 'right', isManager: false };
+  }
+  if (
     name.includes('陈伯') ||
+    name.includes('蔡叔') ||
+    name.includes('老梁') ||
     name.includes('周老灶') ||
     name.includes('渔业') ||
     name.includes('船老大') ||
@@ -220,7 +240,7 @@ export const MAIN_CHAPTERS: MainChapterDef[] = [
     title: '第五章 · 四季初潮',
     subtitle: '历经首轮换季浪潮，踏入天赋树阶段三',
     narrative:
-      '港城海风一变，时令行情与客流偏好也随之更迭。跨越首轮换季（抵达第 6 天）、点亮阶段三天赋节点，将口碑推上 70 分并达成 ¥24,000 累计营收。',
+      '港城海风一变，时令行情与客流偏好也随之更迭。跨越首轮换季（抵达第 5 周）、点亮阶段三天赋节点，将口碑推上 70 分并达成 ¥24,000 累计营收。',
     completionNarrative:
       '四季更迭间你稳扎稳打，面对休渔期涨价与气候突变毫不慌乱。港城渔业协会的峰会邀约，已悄悄递到了你案头。',
     rewardCash: 1280,
@@ -1011,9 +1031,9 @@ export function evaluateChapterObjectives(world: GameWorld): {
     const stage3Nodes = countTechAtOrAbove(3);
     objectives = [
       {
-        label: '经营跨越首轮换季（抵达第 6 天）',
-        currentText: `第 ${world.day}/6 天`,
-        done: world.day >= 6,
+        label: '经营跨越首轮换季（抵达第 5 周）',
+        currentText: `第 ${world.day}/5 周`,
+        done: world.day >= 5,
       },
       {
         label: '天赋树点亮阶段三及以上节点',

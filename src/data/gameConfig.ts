@@ -18,7 +18,8 @@ export const CANVAS_WIDTH = 960;
 export const CANVAS_HEIGHT = 640;
 
 export const DAY_DURATION_SECONDS = 95;
-export const DAYS_PER_SEASON = 5;
+// 1 business turn = 1 week -> 4 weeks per season (16 weeks per year)
+export const DAYS_PER_SEASON = 4;
 
 export const SEASON_ORDER: SeasonId[] = ['SPRING', 'SUMMER', 'AUTUMN', 'WINTER'];
 
@@ -1571,7 +1572,7 @@ export const STAFF_ROLE_META: Record<
     badgeBg: '#6B4810',
     homeX: 904,
     homeY: 130,
-    responsibility: '每日闭店后自动按当季成本补购短缺菜品库存与冷链原料（次日闭店到货），并享采购折扣',
+    responsibility: '每周闭店后自动按当季成本补购短缺菜品库存与冷链原料（次周闭店到货），并享采购折扣',
   },
 };
 
@@ -1583,7 +1584,7 @@ export const PART_TIME_JOBS: PartTimeJobDef[] = [
     dailyWage: 48,
     durationDays: 2,
     tier: 1,
-    description: '不占正式编制！连续 2 天协助热厨加工熟食，缓解晚市熟食断档。',
+    description: '不占正式编制！连续 2 周协助热厨加工熟食，缓解高峰熟食断档。',
   },
   {
     id: 'pt_runner',
@@ -1592,7 +1593,7 @@ export const PART_TIME_JOBS: PartTimeJobDef[] = [
     dailyWage: 42,
     durationDays: 2,
     tier: 1,
-    description: '不占正式编制！连续 2 天帮端沸腾锅底上桌，避免催锅逃单。',
+    description: '不占正式编制！连续 2 周帮端沸腾锅底上桌，避免催锅逃单。',
   },
   {
     id: 'pt_busser',
@@ -1601,25 +1602,25 @@ export const PART_TIME_JOBS: PartTimeJobDef[] = [
     dailyWage: 40,
     durationDays: 2,
     tier: 1,
-    description: '不占正式编制！连续 2 天协助收脏桌、分拣海鲜壳并保持卫生。',
+    description: '不占正式编制！连续 2 周协助收脏桌、分拣海鲜壳并保持卫生。',
   },
   {
     id: 'pt_dishwasher',
-    title: '晚市兼职洗碗阿姨',
+    title: '旺季兼职洗碗阿姨',
     role: 'DISHWASHER',
     dailyWage: 38,
     durationDays: 3,
     tier: 2,
-    description: '不占正式编制！手脚麻利的 2 星效率洗碗兼职，签约 3 天。',
+    description: '不占正式编制！手脚麻利的 2 星效率洗碗兼职，签约 3 周。',
   },
   {
     id: 'pt_stocker',
-    title: '周末兼职冰台理货员',
+    title: '旺季兼职冰台理货员',
     role: 'STOCKER',
     dailyWage: 45,
     durationDays: 2,
     tier: 2,
-    description: '不占正式编制！连续 2 天巡检冰台海鲜，及时补货防断供。',
+    description: '不占正式编制！连续 2 周巡检冰台海鲜，及时补货防断供。',
   },
   {
     id: 'pt_inventory',
@@ -1628,7 +1629,7 @@ export const PART_TIME_JOBS: PartTimeJobDef[] = [
     dailyWage: 42,
     durationDays: 3,
     tier: 1,
-    description: '不占正式编制！连续 3 天负责每日闭店自动核查库存并下单采购（次日闭店入库）。',
+    description: '不占正式编制！连续 3 周负责每周闭店自动核查库存并下单采购（次周闭店入库）。',
   },
 ];
 

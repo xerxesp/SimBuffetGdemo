@@ -56,14 +56,14 @@ export function StoryChronicleModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-5"
+      className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-5 mobile-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="game-panel w-[96vw] sm:w-[94vw] max-w-6xl max-h-[92dvh] sm:max-h-[88dvh] rounded-xl overflow-hidden flex flex-col text-[#F7EFE2]">
+      <div className="game-panel mobile-modal-window w-[97vw] sm:w-[94vw] max-w-6xl max-h-[93dvh] sm:max-h-[88dvh] rounded-xl overflow-hidden flex flex-col text-[#F7EFE2]">
         {/* Header */}
-        <header className="px-4 sm:px-6 py-3 sm:py-3.5 bg-gradient-to-b from-[#331f15] to-[#1d110c] border-b-2 border-[#b58942] flex items-center justify-between gap-2.5 sm:gap-4 shrink-0">
+        <header className="px-3.5 sm:px-6 py-2.5 sm:py-3.5 bg-gradient-to-b from-[#331f15] to-[#1d110c] border-b-2 border-[#b58942] flex items-center justify-between gap-2.5 sm:gap-4 shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border-2 border-[#e8c97a] bg-[#1a0f0a] hidden sm:flex items-center justify-center text-[#e8c97a] shrink-0">
               <BookOpen className="w-4 h-4" />
@@ -101,7 +101,7 @@ export function StoryChronicleModal({
         </header>
 
         {/* Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto touch-scroll p-4 sm:p-6 bg-gradient-to-b from-[#1e120c]/95 to-[#140b07]/98">
+        <div className="flex-1 min-h-0 overflow-y-auto touch-scroll p-3 sm:p-6 bg-gradient-to-b from-[#1e120c]/95 to-[#140b07]/98">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Left 6 cols: Manager Dossier + Main Storyline & Philosophy */}
             <div className="lg:col-span-6 space-y-5">
@@ -284,7 +284,7 @@ export function StoryChronicleModal({
                               <div className="text-[11px] text-[#FCD34D]">
                                 {world.mainStoryCompleted
                                   ? '招募支线进展 1/2（终章已定格）'
-                                  : '招募支线进展 1/2 · 请于明日开店前或闭店后重访后场房间邀其正式入队！'}
+                                  : '招募支线进展 1/2 · 请于下周开店前或闭店后重访后场房间邀其正式入队！'}
                               </div>
                             )}
                           </div>
@@ -326,7 +326,7 @@ export function StoryChronicleModal({
 
                 {discoveredStories.length === 0 ? (
                   <div className="game-inset p-5 rounded-xl text-xs text-[#C5AE92] leading-relaxed">
-                    目前尚无奇遇记录。请用心经营每日客流与合理设置店面类型档位，留意店门口偶尔现身的气度不凡之客——与他们结缘后，线索与进展将自动收入本卷。
+                    目前尚无奇遇记录。请用心经营每周客流与合理设置店面类型档位，留意店门口偶尔现身的气度不凡之客——与他们结缘后，线索与进展将自动收入本卷。
                   </div>
                 ) : (
                   <div className="space-y-3">

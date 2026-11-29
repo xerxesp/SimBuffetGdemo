@@ -1691,12 +1691,12 @@ export function pickServiceIncident(world: GameWorld): StoryModalEvent | null {
   }
 
   // Priority 2.5: Seasonal Limited Events matching current world.season!
-  // Guaranteed on Day 4-5 of a season if untriggered, and high priority (72%) earlier in the season.
+  // Guaranteed on Week 3-4 of a 4-week season if untriggered, and high priority (78%) in Weeks 1-2.
   const untriggeredSeasonal = SEASONAL_EVENT_CATALOG.filter(
     (ev) => ev.season === world.season && !f[ev.flagKey]
   );
   if (untriggeredSeasonal.length > 0) {
-    const seasonalChance = world.dayInSeason >= 4 ? 1.0 : 0.72;
+    const seasonalChance = world.dayInSeason >= 3 ? 1.0 : 0.78;
     if (Math.random() < seasonalChance) {
       const chosenSeasonal =
         untriggeredSeasonal[Math.floor(Math.random() * untriggeredSeasonal.length)];

@@ -1637,6 +1637,74 @@ function drawStaffMember(
   ctx.save();
   ctx.imageSmoothingEnabled = false;
 
+  if (s.isResting) {
+    // Dedicated Backstage Restroom / Lounge break visual state: wooden chair, break table, steaming tea & morale recovery
+    const restBob = Math.sin(timeSec * 2.2 + s.x) * 1.2;
+    const moraleRatio = Math.max(0, Math.min(1, s.morale / 100));
+
+    // Warm emerald sanctuary aura pad under the break furniture
+    ctx.fillStyle = 'rgba(74, 222, 128, 0.22)';
+    ctx.fillRect(Math.round(s.x - 24), Math.round(s.y + 6), 48, 14);
+
+    // Pixel slatted wooden break chair behind seated staff
+    ctx.fillStyle = '#5C3A21';
+    ctx.fillRect(Math.round(s.x - 13), Math.round(s.y - 10), 26, 22);
+    ctx.fillStyle = '#8B5A34';
+    ctx.fillRect(Math.round(s.x - 11), Math.round(s.y - 8), 22, 10);
+    ctx.fillStyle = '#A87449';
+    ctx.fillRect(Math.round(s.x - 11), Math.round(s.y + 4), 22, 6);
+
+    // Seated resting staff sprite (dropped gently onto chair cushion)
+    const sprite = getStaffSprite(meta.color, s.tier, Boolean(s.isSpecial), 0);
+    drawPixelSprite(ctx, sprite, s.x, s.y + 3 + restBob, 2.0, 0.5, 0.62);
+
+    // Side break table with porcelain teapot & steaming teacup
+    const tx = Math.round(s.x + 15);
+    const ty = Math.round(s.y + 1);
+    ctx.fillStyle = '#4B2E19';
+    ctx.fillRect(tx - 8, ty + 6, 16, 8);
+    ctx.fillStyle = '#A67246';
+    ctx.fillRect(tx - 10, ty, 20, 7);
+    ctx.fillStyle = '#C89464';
+    ctx.fillRect(tx - 9, ty + 1, 18, 3);
+    // Porcelain teacup
+    ctx.fillStyle = '#E6F7F4';
+    ctx.fillRect(tx - 3, ty - 4, 6, 5);
+    ctx.fillStyle = '#B4793B';
+    ctx.fillRect(tx - 2, ty - 3, 4, 2);
+
+    // Rising pixel steam wisps above teacup
+    const steamTick = (timeSec * 1.4) % 1;
+    const steamAlpha = Math.sin(steamTick * Math.PI) * 0.85;
+    ctx.fillStyle = `rgba(248, 252, 250, ${steamAlpha.toFixed(2)})`;
+    ctx.fillRect(tx - 1 + Math.round(Math.sin(timeSec * 4) * 2), Math.round(ty - 7 - steamTick * 9), 2, 2);
+    ctx.fillRect(tx + 2 - Math.round(Math.sin(timeSec * 3.5) * 2), Math.round(ty - 10 - steamTick * 7), 2, 2);
+
+    // Floating Zzz & green +士气 sparkle
+    const zFloat = (timeSec * 0.6) % 1;
+    ctx.font = 'bold 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = `rgba(167, 243, 208, ${(Math.sin(zFloat * Math.PI) * 0.95).toFixed(2)})`;
+    ctx.fillText('Zzz', s.x + 12, Math.round(s.y - 22 - zFloat * 10));
+
+    // Morale recovery progress bar + tag above head
+    const barX = Math.round(s.x - 16);
+    const barY = Math.round(s.y - 32);
+    ctx.fillStyle = 'rgba(18, 28, 24, 0.92)';
+    ctx.fillRect(barX - 1, barY - 1, 34, 6);
+    ctx.fillStyle = moraleRatio > 0.7 ? '#4ADE80' : '#34D399';
+    ctx.fillRect(barX, barY, Math.round(32 * moraleRatio), 4);
+    drawPixelLabel(ctx, `☕ 休整 ${Math.round(s.morale)}%`, s.x, barY - 9, {
+      fontSize: 8.5,
+      color: '#D1FAE5',
+      bg: 'rgba(15, 36, 28, 0.92)',
+      border: '#34D399',
+    });
+
+    ctx.restore();
+    return;
+  }
+
   // Ground pixel oval shadow
   ctx.fillStyle = 'rgba(8, 5, 10, 0.48)';
   ctx.fillRect(Math.round(s.x - 12), Math.round(s.y + 11), 24, 6);

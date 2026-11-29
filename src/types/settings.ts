@@ -27,6 +27,7 @@ export interface GameSettings {
   bgmMode: BgmMode;
   aspectRatio: AspectRatioMode;
   resolution: ResolutionPreset;
+  lockLandscape: boolean;
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -38,6 +39,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   bgmMode: 'auto',
   aspectRatio: 'auto',
   resolution: 'auto',
+  lockLandscape: true,
 };
 
 const SETTINGS_STORAGE_KEY = 'chaoxian_hotpot_settings_v2';
@@ -74,6 +76,10 @@ export function loadSettings(): GameSettings {
         resolution: ['auto', '720p', '1080p', '1440p'].includes(parsed.resolution)
           ? parsed.resolution
           : DEFAULT_SETTINGS.resolution,
+        lockLandscape:
+          typeof parsed.lockLandscape === 'boolean'
+            ? parsed.lockLandscape
+            : DEFAULT_SETTINGS.lockLandscape,
       };
     }
     const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_KEY);
@@ -144,7 +150,14 @@ export function computeCanvasBackingSize(
   const ratio = getAspectRatioNumber(settings.aspectRatio) ?? safeCssW / safeCssH;
 
   if (settings.resolution === 'auto') {
-    const dpr = Math.max(window.devicePixelRatio || 1, 1.5);
+    const rawDpr = window.devicePixelRatio || 1;
+    const isCoarseMobile =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    // Cap DPR on touch phones/tablets to avoid excessive GPU fill-rate drain over long sessions
+    const dpr = isCoarseMobile
+      ? Math.min(1.75, Math.max(1.25, rawDpr))
+      : Math.min(2.0, Math.max(rawDpr, 1.5));
     let targetW = Math.round(safeCssW * dpr);
     let targetH = Math.round(targetW / ratio);
 

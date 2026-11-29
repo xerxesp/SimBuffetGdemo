@@ -658,7 +658,8 @@ export interface TaskStep {
     | 'SET_TABLEWARE'
     | 'COOK_FOOD'
     | 'DELIVER_COOKED'
-    | 'ENTER_BACKSTAGE';
+    | 'ENTER_BACKSTAGE'
+    | 'REST_BREAK';
   targetX: number;
   targetY: number;
   targetId?: number | string;
@@ -723,8 +724,12 @@ export interface HiredStaff extends StaffCandidate {
   walkCycle: number;
   facing?: number;
   tasksCompleted: number;
-  fatigue: number; // 0..100, restored in dormitory
+  fatigue: number; // 0..100, restored in restroom/dormitory lounge
   morale: number; // 0..100
+  isResting?: boolean;
+  restTimer?: number;
+  restSeatIndex?: number;
+  restRoomId?: 'restroom' | 'dormitory';
 }
 
 export interface FloatingText {

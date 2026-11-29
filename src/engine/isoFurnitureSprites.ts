@@ -67,6 +67,9 @@ export interface ProcessedFurnitureSprite {
   height: number;
   /** Exact fraction from top (0..1) where the silhouette's lowest corner contacts the floor */
   baseAnchorY: number;
+  /** Leftmost & rightmost opaque pixel ratios (0..1) along the bottom 14% of the sprite for exact contact shadow fit */
+  bottomMinXRatio: number;
+  bottomMaxXRatio: number;
 }
 
 export interface FurnitureSpriteSpec {
@@ -352,7 +355,15 @@ function processWhiteKeyedSprite(
   work.height = h;
   const wctx = work.getContext('2d', { willReadFrequently: true });
   if (!wctx) {
-    return { canvasHi: work, canvasLo: work, width: w, height: h, baseAnchorY: 0.99 };
+    return {
+      canvasHi: work,
+      canvasLo: work,
+      width: w,
+      height: h,
+      baseAnchorY: 0.99,
+      bottomMinXRatio: 0.14,
+      bottomMaxXRatio: 0.86,
+    };
   }
   wctx.imageSmoothingEnabled = true;
   wctx.imageSmoothingQuality = 'high';
@@ -507,7 +518,15 @@ function processWhiteKeyedSprite(
   wctx.putImageData(imgData, 0, 0);
 
   if (maxX <= minX || maxY <= minY) {
-    return { canvasHi: work, canvasLo: work, width: w, height: h, baseAnchorY: 0.99 };
+    return {
+      canvasHi: work,
+      canvasLo: work,
+      width: w,
+      height: h,
+      baseAnchorY: 0.99,
+      bottomMinXRatio: 0.14,
+      bottomMaxXRatio: 0.86,
+    };
   }
 
   const pad = 2;
@@ -515,6 +534,23 @@ function processWhiteKeyedSprite(
   const cy = Math.max(0, minY - pad);
   const cw = Math.min(w - cx, maxX - minX + 1 + pad * 2);
   const ch = Math.min(h - cy, maxY - minY + 1 + pad * 2);
+
+  // Measure actual opaque base span in the bottom 14% of the sprite so contact shadows match entity footprints
+  const baseBandTop = Math.max(minY, maxY - Math.max(6, Math.round((maxY - minY + 1) * 0.14)));
+  let bMinX = maxX;
+  let bMaxX = minX;
+  for (let y = baseBandTop; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      if (data[(y * w + x) * 4 + 3] > 48) {
+        if (x < bMinX) bMinX = x;
+        if (x > bMaxX) bMaxX = x;
+      }
+    }
+  }
+  const bottomMinXRatio =
+    bMaxX > bMinX ? Math.max(0.04, Math.min(0.45, (bMinX - cx) / Math.max(1, cw))) : 0.12;
+  const bottomMaxXRatio =
+    bMaxX > bMinX ? Math.max(0.55, Math.min(0.96, (bMaxX - cx) / Math.max(1, cw))) : 0.88;
 
   const canvasHi = document.createElement('canvas');
   canvasHi.width = cw;
@@ -534,6 +570,8 @@ function processWhiteKeyedSprite(
     width: cw,
     height: ch,
     baseAnchorY,
+    bottomMinXRatio,
+    bottomMaxXRatio,
   };
 }
 
@@ -662,6 +700,29 @@ export function drawIsoFurnitureSprite(
   const sourceCanvas = screenDrawMax <= 230 ? sprite.canvasLo : sprite.canvasHi;
 
   ctx.save();
+
+  // Accurately fitted soft dual-layer contact shadow derived from the sprite's actual base pixels
+  const leftEdge = flipX ? 1 - sprite.bottomMaxXRatio : sprite.bottomMinXRatio;
+  const rightEdge = flipX ? 1 - sprite.bottomMinXRatio : sprite.bottomMaxXRatio;
+  const baseCenterRatio = (leftEdge + rightEdge) * 0.5;
+  const baseSpanRatio = Math.max(0.32, Math.min(0.92, rightEdge - leftEdge));
+  const shadowCx = centerX + (baseCenterRatio - 0.5) * drawW;
+  const shadowCy = drawBottomY - Math.max(3, footH * 0.14);
+  const shadowRx = Math.max(12, drawW * baseSpanRatio * 0.54);
+  const shadowRy = Math.max(5, Math.min(footH * 0.44, shadowRx * 0.44));
+
+  ctx.save();
+  ctx.translate(shadowCx, shadowCy);
+  ctx.scale(1, shadowRy / shadowRx);
+  const shGrad = ctx.createRadialGradient(0, 0, shadowRx * 0.12, 0, 0, shadowRx);
+  shGrad.addColorStop(0, 'rgba(20, 14, 10, 0.26)');
+  shGrad.addColorStop(0.62, 'rgba(20, 14, 10, 0.13)');
+  shGrad.addColorStop(1, 'rgba(20, 14, 10, 0)');
+  ctx.fillStyle = shGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, shadowRx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
 
   if (isHovered) {
     ctx.fillStyle = 'rgba(253, 224, 71, 0.18)';

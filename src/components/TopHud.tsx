@@ -238,7 +238,7 @@ export function TopHud({
           {(lowWarehouseCount > 0 || world.pendingDeliveries.length > 0) && (
             <div
               className="hidden xl:flex items-center gap-1 whitespace-nowrap text-xs shrink-0"
-              title="后场冷库低库存菜品数 / 明日闭店在途冷链单数"
+              title="后场冷库低库存菜品数 / 下周闭店在途冷链单数"
             >
               <HudResourceSvgIcon kind="DELIVERY" className="w-4 h-4 shrink-0" />
               <span
@@ -312,7 +312,7 @@ export function TopHud({
                   {seasonDef.shortName}
                 </span>
                 <span className="font-mono-num font-bold text-[#EFE2D0]">
-                  D{world.day} {clock}
+                  W{world.day} {clock}
                 </span>
                 <span className={`font-bold ${phaseColorClass}`}>
                   {phaseLabel}
@@ -341,7 +341,7 @@ export function TopHud({
           <span
             className="inline-flex items-center gap-1 font-semibold"
             style={{ color: weatherDef.color }}
-            title={`今日天气：${weatherDef.name} — ${weatherDef.description}`}
+            title={`本周天气：${weatherDef.name} — ${weatherDef.description}`}
           >
             <WeatherSvgIcon weather={world.weather} className="w-4 h-4 shrink-0" />
             {weatherDef.shortName}
@@ -354,7 +354,7 @@ export function TopHud({
               <span
                 className="inline-flex items-center gap-1 font-bold"
                 style={{ color: holidayDef.color }}
-                title={`今日节庆：${holidayDef.name} — ${holidayDef.description}`}
+                title={`本周节庆：${holidayDef.name} — ${holidayDef.description}`}
               >
                 <HudResourceSvgIcon kind="HOLIDAY" className="w-3.5 h-3.5 shrink-0" />
                 {holidayDef.shortName}
@@ -371,7 +371,7 @@ export function TopHud({
             ·
           </span>
           <span className="font-mono-num font-bold text-[#EFE2D0]">
-            第{world.day}天 {clock}
+            第{world.day}周 {clock}
           </span>
           <span className={`font-bold ${phaseColorClass}`}>· {phaseLabel}</span>
           {world.phase === 'PAUSED' && (
@@ -673,7 +673,7 @@ export function TopHud({
           )}
           <span className="text-[#7c5c38]">·</span>
           <span className="font-mono-num font-bold text-[#EFE2D0] shrink-0">
-            第{world.day}天 {clock}
+            第{world.day}周 {clock}
           </span>
           <span className={`font-bold shrink-0 ${phaseColorClass}`}>
             {phaseLabel}

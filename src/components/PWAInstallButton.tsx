@@ -77,12 +77,12 @@ export function PWAInstallButton({
 
       {showGuide && (
         <div
-          className="fixed inset-0 z-[70] bg-[#0d0604]/84 backdrop-blur-[3px] flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-[#0d0604]/84 backdrop-blur-[3px] flex items-center justify-center p-4 mobile-modal-backdrop"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowGuide(false);
           }}
         >
-          <div className="game-panel w-full max-w-md rounded-2xl p-5 text-[#F7EFE2] space-y-4">
+          <div className="game-panel mobile-modal-compact w-full max-w-md rounded-2xl p-5 text-[#F7EFE2] space-y-4 overflow-y-auto touch-scroll">
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#593b25]">
               <div className="flex items-center gap-2">
                 <Smartphone className="w-5 h-5 text-[#E8C97A]" />

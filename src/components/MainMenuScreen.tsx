@@ -211,12 +211,12 @@ export function MainMenuScreen({
       {/* Rules & Penalty Overlay Dialog */}
       {showGuide && (
         <div
-          className="fixed inset-0 z-50 bg-[#0d0604]/80 backdrop-blur-[3px] flex items-center justify-center p-3 sm:p-4"
+          className="fixed inset-0 z-50 bg-[#0d0604]/80 backdrop-blur-[3px] flex items-center justify-center p-3 sm:p-4 mobile-modal-backdrop"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowGuide(false);
           }}
         >
-          <div className="relative game-panel w-full max-w-2xl max-h-[90dvh] overflow-y-auto touch-scroll rounded-xl p-4 sm:p-6 md:p-7 text-[#F7EFE2]">
+          <div className="relative game-panel mobile-modal-compact w-full max-w-2xl max-h-[90dvh] overflow-y-auto touch-scroll rounded-xl p-4 sm:p-6 md:p-7 text-[#F7EFE2]">
             <ChaoshanCornerOrnament className="absolute top-2 left-2 w-6 h-6 opacity-80" />
             <ChaoshanCornerOrnament className="absolute top-2 right-2 w-6 h-6 rotate-90 opacity-80" />
             <ChaoshanCornerOrnament className="absolute bottom-2 right-2 w-6 h-6 rotate-180 opacity-80" />
@@ -240,7 +240,7 @@ export function MainMenuScreen({
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-5 text-xs text-[#DFCDB6] leading-relaxed">
               <div className="space-y-2.5">
-                <h3 className="text-sm font-semibold text-[#E8C97A]">一、每日三段式经营流程</h3>
+                <h3 className="text-sm font-semibold text-[#E8C97A]">一、每周三段式经营流程（1回合=1周）</h3>
                 <p>
                   1. <strong className="text-[#FFF6E5]">开店前准备</strong>：点击左上角「门店配置」或按 C 键进入门店配置中心，切换店面类型、调整菜单策略卡、研学门店发展树或签约雇员。
                 </p>
@@ -248,7 +248,7 @@ export function MainMenuScreen({
                   2. <strong className="text-[#FFF6E5]">正式开店营业</strong>：点击右下角圆形「正式开店」印玺开门迎客，迎宾上锅、从后场冷库向七大前场档口补货、现烹熟食、收桌洗碗。
                 </p>
                 <p>
-                  3. <strong className="text-[#FFF6E5]">闭店采购与手动结算</strong>：22:00 闭店收尾后，可前往后场冷库手动下单补货（或雇佣「库存采购员」自动补单），货品将于次日闭店后到货入库；全厅整洁后手动点击打烊结算。
+                  3. <strong className="text-[#FFF6E5]">闭店采购与手动结算</strong>：22:00 闭店收尾后，可前往后场冷库手动下单补货（或雇佣「库存采购员」自动补单），货品将于下周闭店后到货入库；全厅整洁后手动点击打烊结算。
                 </p>
                 <p>
                   4. <strong className="text-[#FFF6E5]">主线与后场奇遇</strong>：达成主线目标自动触发人物立绘剧情演绎；步入后场 7 大房间还能结识特殊伙伴并解锁个人羁绊线。
@@ -261,16 +261,16 @@ export function MainMenuScreen({
                   <span>二、惩罚与经营失败判定</span>
                 </h3>
                 <p>
-                  <strong className="text-[#FCA5A5]">违规处罚满 5/5 次（吊销停业）</strong>：卫生低于 35 触发食安突击整改并记 +1 次违规；顾客逃单满 4 次或档口断供满 5 次各记 +1 次违规（前 2 日新店扶持期免记违规）。
+                  <strong className="text-[#FCA5A5]">违规处罚满 5/5 次（吊销停业）</strong>：卫生低于 35 触发食安突击整改并记 +1 次违规；顾客逃单满 4 次或档口断供满 5 次各记 +1 次违规（前 2 周新店扶持期免记违规）。
                 </p>
                 <p>
                   <strong className="text-[#FCA5A5]">门店口碑归 0（倒闭）</strong>：排队超时、未上锅底离席及食安不合格会扣减口碑。
                 </p>
                 <p>
-                  <strong className="text-[#FCA5A5]">资金低于 -¥600（破产）</strong>：每日打烊需扣除门店租金与员工日薪。
+                  <strong className="text-[#FCA5A5]">资金低于 -¥600（破产）</strong>：每周打烊需扣除门店周租与员工周薪。
                 </p>
                 <p className="text-[#86EFAC]">
-                  补救机制：单日达成「逃单 ≤ 1、零食安失败、卫生 ≥ 78」可撤销 1 次违规记点！
+                  补救机制：单周达成「逃单 ≤ 1、零食安失败、卫生 ≥ 78」可撤销 1 次违规记点！
                 </p>
               </div>
             </div>
@@ -281,12 +281,12 @@ export function MainMenuScreen({
                   三、后场七大功能区速览（局内按 [M] 随时切换巡视）
                 </h3>
                 <span className="text-[11px] text-[#C5AE92]">
-                  每房每日 1 次巡视剧情 · 标「!」有可免费招募的神秘访客
+                  每房每周 1 次巡视剧情 · 标「!」有可免费招募的神秘访客
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] leading-snug">
                 <div className="game-inset rounded-lg px-3 py-2">
-                  <strong className="text-[#38BDF8]">冷链活鲜库</strong>：闭店冷链补货下单（次日闭店入库）、换水增氧巡检；可结识特聘伙伴 <strong className="text-[#FFF6E5]">林汐</strong>。
+                  <strong className="text-[#38BDF8]">冷链活鲜库</strong>：闭店冷链补货下单（下周闭店入库）、换水增氧巡检；可结识特聘伙伴 <strong className="text-[#FFF6E5]">林汐</strong>。
                 </div>
                 <div className="game-inset rounded-lg px-3 py-2">
                   <strong className="text-[#FB923C]">热厨出品间</strong>：加急现烹熟食（+3）救急前厅热菜；可结识特聘名厨 <strong className="text-[#FFF6E5]">沈知微</strong>。

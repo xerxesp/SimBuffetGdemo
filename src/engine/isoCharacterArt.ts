@@ -1,5 +1,9 @@
 import { CarryItemType, CustomerParty, StaffRole } from '../types/game';
 import { IsoAnimState, IsoFacing, sampleIsoPose } from './isoCharacterAnimations';
+import {
+  drawIsoCharacterSprite,
+  resolveCharacterSpriteKey,
+} from './isoCharacterSprites';
 
 const ISO_COS = 0.72;
 const ISO_SIN = 0.36;
@@ -87,6 +91,14 @@ export interface IsoCharacterDrawOpts {
   highlightRing?: string;
   /** Deterministic seed for subtle variation */
   seed?: number;
+  /** Optional manager characterId for choosing male/female manager sprite */
+  characterId?: string;
+  /** Optional special partner id (lin_xi / shen_zhiwei / su_xingyao) for bespoke sprite */
+  specialStaffId?: string;
+  /** Staff break/resting state in Backstage Restroom or Dormitory lounge */
+  isResting?: boolean;
+  /** 0..1 morale recovery ratio while resting */
+  restMoraleRatio?: number;
 }
 
 const GUEST_PALETTES: Array<{
@@ -769,6 +781,233 @@ export function drawIsoCharacter(
   // Seated characters drop pelvis neatly onto the 11.7z chair cushion so elbows align with 21.5z tabletop
   // and shoulders/head rise cleanly above the 23.7z slatted backrest (seated crown ≈ 41z vs standing ≈ 47.3z)
   const p = w2i(opts.wx, opts.wy, opts.seated ? -4.5 : 0);
+
+  // Unified high-resolution isometric character sprite rendering (with seamless vector fallback while loading)
+  const spriteKey = resolveCharacterSpriteKey({
+    role: archetype,
+    characterId: opts.characterId,
+    specialStaffId: opts.specialStaffId,
+    facing,
+    seed: opts.seed ?? Math.abs(Math.round(opts.wx * 13 + opts.wy * 7)),
+  });
+  const targetHeightPx = CANONICAL_ISO_CHARACTER_HEIGHT_Z * roleScale;
+
+  if (opts.highlightRing) {
+    ctx.save();
+    ctx.strokeStyle = opts.highlightRing;
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y + 0.8, 10.8 * s, 5.4 * s, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const drewSprite = drawIsoCharacterSprite(ctx, {
+    spriteKey,
+    footX: p.x,
+    footY: p.y,
+    targetHeightPx,
+    facing,
+    animState: resolvedAnimState,
+    timeSec: animTime,
+    seed: opts.seed ?? Math.abs(Math.round(opts.wx * 13 + opts.wy * 7)),
+    seated: Boolean(opts.seated),
+    isMoving:
+      resolvedAnimState === 'WALK' ||
+      ((resolvedAnimState === 'CARRY_POT' ||
+        resolvedAnimState === 'CARRY_TRAY' ||
+        resolvedAnimState === 'CARRY_DISHES') &&
+        (opts.walkCycle ?? 0) > 0.02),
+    isWorking:
+      resolvedAnimState === 'COOK_WOK' ||
+      resolvedAnimState === 'PREP_CHOP' ||
+      resolvedAnimState === 'WASH_DISHES' ||
+      resolvedAnimState === 'CLEAR_WIPE' ||
+      resolvedAnimState === 'SET_TABLE' ||
+      resolvedAnimState === 'RESTOCK' ||
+      resolvedAnimState === 'SERVE_POT' ||
+      resolvedAnimState === 'WELCOME_GUEST',
+    isResting: Boolean(opts.isResting || resolvedAnimState === 'RESTING'),
+    isEating: resolvedAnimState === 'DINING_EAT',
+    isVip: Boolean(opts.isVip),
+  });
+
+  if (drewSprite) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    const crownY = -(opts.seated ? targetHeightPx * 0.78 : targetHeightPx * 1.03);
+
+    // VIP golden prestige ground halo & orbiting starlight motes
+    if (opts.isVip) {
+      const vipPulse = 0.68 + Math.sin(animTime * 3.1) * 0.24;
+      ctx.strokeStyle = `rgba(250, 204, 21, ${vipPulse.toFixed(2)})`;
+      ctx.lineWidth = 1.2 * s;
+      ctx.beginPath();
+      ctx.ellipse(0, 0.8, 10.4 * s, 5.0 * s, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let k = 0; k < 2; k++) {
+        const ang = animTime * 1.9 + k * Math.PI;
+        ctx.fillStyle = `rgba(255, 244, 196, ${(0.9 * vipPulse).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(Math.cos(ang) * 10.6 * s, 0.8 + Math.sin(ang) * 5.0 * s, 1.1 * s, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Crisp carried-item overlay held beside hands so logistics state stays readable at a glance
+    if (isCarrying && opts.carrying) {
+      const cx = dirX * 9.5 * roleScale;
+      const cy = -targetHeightPx * 0.44 + Math.sin(animTime * 5) * 0.9;
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (opts.carrying === 'BROTH_POT') {
+        ctx.fillStyle = '#B45309';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.ellipse(0, 1, 6.2 * roleScale, 3.6 * roleScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#EF4444';
+        ctx.beginPath();
+        ctx.ellipse(0, 0.2, 4.8 * roleScale, 2.5 * roleScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (opts.carrying === 'SEAFOOD_TRAY' || opts.carrying === 'COOKED_PLATTER') {
+        ctx.fillStyle = '#E2E8F0';
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.ellipse(0, 1.2, 7.2 * roleScale, 3.4 * roleScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = opts.carrying === 'SEAFOOD_TRAY' ? '#F97316' : '#DC2626';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 4.6 * roleScale, 2.3 * roleScale, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        // DIRTY_DISHES or CLEAN_TABLEWARE stack
+        const clean = opts.carrying === 'CLEAN_TABLEWARE';
+        for (let k = 0; k < 3; k++) {
+          ctx.fillStyle = clean ? '#F8FAFC' : '#D6D3D1';
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 0.85;
+          ctx.beginPath();
+          ctx.ellipse(0, 2 - k * 2.2, 5.2 * roleScale, 2.3 * roleScale, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    // Staff Resting in Backstage Restroom / Lounge: steaming warm tea cup + gentle Zzz & emerald morale sparkles
+    if (opts.isResting || resolvedAnimState === 'RESTING') {
+      const cupX = dirX * 7.5 * roleScale;
+      const cupY = -targetHeightPx * 0.34 + Math.sin(animTime * 2.2) * 1.1;
+      // Celadon porcelain teacup in hand
+      ctx.fillStyle = '#D9F2EC';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.roundRect(cupX - 2.6, cupY - 2.4, 5.2, 4.8, 1.4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#B4793B';
+      ctx.fillRect(cupX - 1.8, cupY - 1.8, 3.6, 1.3);
+
+      // Soft rising tea steam wisps
+      for (let st = 0; st < 2; st++) {
+        const t = (animTime * 0.85 + st * 0.5) % 1;
+        const alpha = Math.sin(t * Math.PI) * 0.72;
+        ctx.strokeStyle = `rgba(255, 250, 240, ${alpha.toFixed(2)})`;
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(cupX + (st === 0 ? -1 : 1), cupY - 3 - t * 2);
+        ctx.quadraticCurveTo(
+          cupX + Math.sin(animTime * 4 + st) * 2.8,
+          cupY - 7 - t * 6,
+          cupX + (st === 0 ? 1.4 : -1.4),
+          cupY - 12 - t * 8
+        );
+        ctx.stroke();
+      }
+
+      // Floating restful Zzz & emerald morale-up plus glints
+      const zCycle = (animTime * 0.48) % 1;
+      const zAlpha = Math.sin(zCycle * Math.PI) * 0.92;
+      ctx.font = 'bold 9px "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = `rgba(167, 243, 208, ${zAlpha.toFixed(2)})`;
+      ctx.fillText('Zzz', dirX * 9 + Math.sin(zCycle * Math.PI * 2) * 2, crownY - 2 - zCycle * 10);
+
+      const mCycle = (animTime * 0.62 + 0.45) % 1;
+      const mAlpha = Math.sin(mCycle * Math.PI) * 0.9;
+      ctx.fillStyle = `rgba(74, 222, 128, ${mAlpha.toFixed(2)})`;
+      const mx = -dirX * 8;
+      const my = crownY + 4 - mCycle * 12;
+      ctx.fillRect(mx - 2.5, my - 0.8, 5, 1.6);
+      ctx.fillRect(mx - 0.8, my - 2.5, 1.6, 5);
+    }
+
+    // Expressive customer patience & delight micro-bubbles
+    const emoY = crownY - 2;
+    if (opts.patienceRatio !== undefined && opts.patienceRatio < 0.35) {
+      const urgent = opts.patienceRatio < 0.22;
+      const ex = dirX * 8.5 * roleScale;
+      const ey = emoY + Math.sin(animTime * 4.0) * 1.2;
+      if (urgent) {
+        ctx.strokeStyle = '#DC2626';
+        ctx.lineWidth = 1.6;
+        const r = 3.1;
+        ctx.beginPath();
+        ctx.arc(ex - r, ey - r, r * 0.72, 0, Math.PI * 0.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(ex + r, ey - r, r * 0.72, Math.PI * 0.5, Math.PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(ex + r, ey + r, r * 0.72, Math.PI, Math.PI * 1.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(ex - r, ey + r, r * 0.72, Math.PI * 1.5, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        const dropPhase = (animTime * 1.35) % 1;
+        const dy = ey + dropPhase * 3.4;
+        const da = Math.sin(dropPhase * Math.PI) * 0.92;
+        ctx.fillStyle = `rgba(125, 211, 252, ${da.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.moveTo(ex, dy - 3.2);
+        ctx.quadraticCurveTo(ex + 2.4, dy + 0.6, ex, dy + 2.2);
+        ctx.quadraticCurveTo(ex - 2.4, dy + 0.6, ex, dy - 3.2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (
+      resolvedAnimState === 'DINING_EAT' &&
+      (opts.patienceRatio === undefined || opts.patienceRatio > 0.68)
+    ) {
+      const seatHash = Math.abs(Math.sin(opts.wx * 0.17 + opts.wy * 0.23)) * 5.2;
+      const cycle = (animTime * 0.28 + seatHash) % 1;
+      if (cycle < 0.34) {
+        const t = cycle / 0.34;
+        const alpha = Math.sin(t * Math.PI) * 0.9;
+        const fx = dirX * 6 + Math.sin(t * Math.PI * 2) * 1.6;
+        const fy = emoY - t * 9.5;
+        ctx.fillStyle = opts.isVip
+          ? `rgba(253, 224, 71, ${alpha.toFixed(2)})`
+          : `rgba(244, 114, 152, ${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy + 2.6);
+        ctx.bezierCurveTo(fx - 3.4, fy - 0.6, fx - 2.6, fy - 3.4, fx, fy - 1.2);
+        ctx.bezierCurveTo(fx + 2.6, fy - 3.4, fx + 3.4, fy - 0.6, fx, fy + 2.6);
+        ctx.fill();
+      }
+    }
+
+    ctx.restore();
+    return;
+  }
 
   const bob = opts.seated ? pose.bodyBob * 0.55 * s : pose.bodyBob * s;
   const leanX = dirX * pose.torsoLean * s;

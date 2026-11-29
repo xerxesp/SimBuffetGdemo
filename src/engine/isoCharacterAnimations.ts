@@ -25,7 +25,8 @@ export type IsoAnimState =
   | 'RESTOCK'
   | 'DINING_EAT'
   | 'DINING_WAIT'
-  | 'QUEUE_WAIT';
+  | 'QUEUE_WAIT'
+  | 'RESTING';
 
 export interface CharacterPoseFrame {
   /** Vertical body bounce in iso units */
@@ -645,6 +646,18 @@ export const ISO_ANIMATION_SEQUENCES: Record<IsoAnimState, IsoAnimationClip> = {
       f({ bodyBob: 0.1, torsoLean: 0.05, headNod: -0.1, backHandX: -0.9, backHandY: 10.7, frontHandX: 2.2, frontHandY: 8.8, fxPhase: 0.92 }),
     ],
   },
+
+  // 4-frame relaxed seated tea/morale-recovery break posture in the Backstage Restroom / Lounge
+  RESTING: {
+    fps: 1.9,
+    loop: true,
+    frames: [
+      f({ bodyBob: 0.0, torsoLean: -0.35, headNod: 0.1, backHandX: -1.4, backHandY: 9.8, frontHandX: 3.4, frontHandY: 7.4, fxPhase: 0.0 }),
+      f({ bodyBob: 0.35, torsoLean: -0.25, headNod: 0.45, backHandX: -1.3, backHandY: 9.6, frontHandX: 3.8, frontHandY: 6.2, fxPhase: 0.35 }),
+      f({ bodyBob: 0.5, torsoLean: -0.45, headNod: 0.25, backHandX: -1.5, backHandY: 9.7, frontHandX: 3.2, frontHandY: 7.0, fxPhase: 0.7 }),
+      f({ bodyBob: 0.15, torsoLean: -0.38, headNod: -0.05, backHandX: -1.4, backHandY: 9.9, frontHandX: 3.0, frontHandY: 7.8, fxPhase: 0.95 }),
+    ],
+  },
 };
 
 function lerp(a: number, b: number, t: number): number {
@@ -804,6 +817,16 @@ export function resolveStaffAnimAndFacing(
       : staff.role === 'CHEF' || staff.role === 'DISHWASHER'
         ? 'NE'
         : 'SE';
+
+  if (staff.isResting) {
+    const restFacing: IsoFacing = (staff.restSeatIndex ?? 0) % 2 === 0 ? 'SE' : 'SW';
+    return {
+      animState: 'RESTING',
+      facing: restFacing,
+      animTime: timeSec + (staff.id.charCodeAt(0) % 7) * 0.41,
+    };
+  }
+
   let facing = facingFromRadians(staff.facing, defaultFacing);
 
   if (step) {

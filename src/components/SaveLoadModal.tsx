@@ -17,7 +17,7 @@ const SLOT_ORDER: Array<{ id: SaveSlotId; label: string; subtitle: string; isAut
   {
     id: 'auto',
     label: '自动存档',
-    subtitle: '每日开店筹备与闭店收尾时自动覆盖记录',
+    subtitle: '每周开店筹备与闭店收尾时自动覆盖记录',
     isAuto: true,
   },
   {
@@ -58,8 +58,8 @@ export function SaveLoadModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4">
-      <div className="game-panel w-full max-w-2xl rounded-xl p-4 sm:p-6 text-[#F7EFE2] flex flex-col max-h-[92dvh]">
+    <div className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2 sm:p-4 mobile-modal-backdrop">
+      <div className="game-panel mobile-modal-window w-full max-w-2xl rounded-xl p-3 sm:p-6 text-[#F7EFE2] flex flex-col max-h-[93dvh]">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 pb-3.5 sm:pb-4 border-b border-[#593b25]">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -133,7 +133,7 @@ export function SaveLoadModal({
                       {meta && charDef && seasonDef ? (
                         <div className="mt-1 space-y-0.5">
                           <div className="text-xs text-[#E8C97A] font-medium">
-                            {charDef.name} · 第{meta.year}年{seasonDef.shortName}季 · 第 {meta.day} 天 · Lv.{meta.shopLevel}（{meta.regimeName}）
+                            {charDef.name} · 第{meta.year}年{seasonDef.shortName}季 · 第 {meta.day} 周 · Lv.{meta.shopLevel}（{meta.regimeName}）
                           </div>
                           <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-num text-[#DFCDB6]">
                             <span>资金 ¥{meta.cash.toLocaleString()}</span>

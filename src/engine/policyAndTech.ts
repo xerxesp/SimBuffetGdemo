@@ -561,7 +561,7 @@ export function purchaseDiningRegime(world: GameWorld, targetRegimeId: RegimeId)
     id: nextPolicyUid('ord_reg'),
     type: 'PURCHASE_REGIME',
     title: `店面装潢 · ${def.name}`,
-    detail: `升级配置「${def.name}（基价 ¥${def.baseTicketPrice} · ${def.slots.length}配置位）」施工需 ${def.setupDays} 天`,
+    detail: `升级配置「${def.name}（基价 ¥${def.baseTicketPrice} · ${def.slots.length}配置位）」施工需 ${def.setupDays} 周`,
     daysRemaining: def.setupDays,
     totalDays: def.setupDays,
     cost: def.purchaseCost,
@@ -571,7 +571,7 @@ export function purchaseDiningRegime(world: GameWorld, targetRegimeId: RegimeId)
   sound.playHireStamp();
   pushPolicyAlert(
     world,
-    `已出资 ¥${def.purchaseCost} 启动「${def.name}」店面装潢工程，预计 ${def.setupDays} 天后开店前竣工启用！`,
+    `已出资 ¥${def.purchaseCost} 启动「${def.name}」店面装潢工程，预计 ${def.setupDays} 周后开店前竣工启用！`,
     'success'
   );
   return true;
@@ -602,7 +602,7 @@ export function switchDiningRegime(world: GameWorld, targetRegimeId: RegimeId): 
   if (!world.purchasedRegimeIds.includes(targetRegimeId)) {
     pushPolicyAlert(
       world,
-      `店面类型「${nextRegime.name}」已解锁蓝图，但还需在开店前出资 ¥${nextRegime.purchaseCost}（${nextRegime.setupDays}天）购置装潢后才可启用！`,
+      `店面类型「${nextRegime.name}」已解锁蓝图，但还需在开店前出资 ¥${nextRegime.purchaseCost}（${nextRegime.setupDays}周）购置装潢后才可启用！`,
       'warning'
     );
     return false;
@@ -613,7 +613,7 @@ export function switchDiningRegime(world: GameWorld, targetRegimeId: RegimeId): 
   if (world.regimeSwitchCooldown > 0) {
     pushPolicyAlert(
       world,
-      `店面类型切换冷却中！还需等待 ${world.regimeSwitchCooldown} 天才可再次切换。`,
+      `店面类型切换冷却中！还需等待 ${world.regimeSwitchCooldown} 周才可再次切换。`,
       'warning'
     );
     return false;
@@ -721,7 +721,7 @@ export function startTechNodeResearch(world: GameWorld, nodeId: string): boolean
     id: nextPolicyUid('ord_tech'),
     type: 'UNLOCK_TECH_NODE',
     title: `天赋研发 · ${node.title}`,
-    detail: `${node.shortDesc}（筹建耗时 ${node.researchDays} 天）`,
+    detail: `${node.shortDesc}（筹建耗时 ${node.researchDays} 周）`,
     daysRemaining: node.researchDays,
     totalDays: node.researchDays,
     cost: node.cost,
@@ -731,7 +731,7 @@ export function startTechNodeResearch(world: GameWorld, nodeId: string): boolean
   sound.playHireStamp();
   pushPolicyAlert(
     world,
-    `已消耗 ${ptCost} 升级点 + ¥${node.cost} 启动「${node.title}」研发筹建，预计 ${node.researchDays} 天后开店前竣工生效！`,
+    `已消耗 ${ptCost} 升级点 + ¥${node.cost} 启动「${node.title}」研发筹建，预计 ${node.researchDays} 周后开店前竣工生效！`,
     'success'
   );
   return true;

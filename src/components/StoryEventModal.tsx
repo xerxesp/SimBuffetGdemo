@@ -46,43 +46,6 @@ export function StoryEventModal({
       ? activeLine.text
       : event.body;
 
-  // Smooth typewriter cadence (snappy 22ms/2 chars, subtle brush tick SFX, instantly skippable)
-  useEffect(() => {
-    if (!fullText) {
-      setRevealedChars(0);
-      return;
-    }
-    if (skipNextTypewriterRef.current) {
-      skipNextTypewriterRef.current = false;
-      setRevealedChars(fullText.length);
-      lastRevealAtRef.current = performance.now();
-      return;
-    }
-    setRevealedChars(0);
-    const total = fullText.length;
-    const timer = window.setInterval(() => {
-      setRevealedChars((prev) => {
-        if (prev >= total) {
-          window.clearInterval(timer);
-          return total;
-        }
-        const next = Math.min(total, prev + 2);
-        if (next >= total) {
-          lastRevealAtRef.current = performance.now();
-        } else if (next % 6 === 0) {
-          sound.playDialogueTick();
-        }
-        return next;
-      });
-    }, 22);
-    return () => window.clearInterval(timer);
-  }, [fullText]);
-
-  const isTypingDone = revealedChars >= fullText.length;
-  const visibleText = isTypingDone ? fullText : fullText.slice(0, revealedChars);
-  const hasPendingChoice = Boolean(choices && !chosenOption);
-  const showChoices = Boolean(hasPendingChoice && isLastLine && isTypingDone);
-
   const displaySpeaker = activeLine ? activeLine.speaker : event.speakerName;
   const displayTitle = activeLine?.title ?? event.speakerTitle;
 
@@ -100,6 +63,53 @@ export function StoryEventModal({
     }
     return resolveSpeakerPortrait(displaySpeaker, characterId);
   }, [activeLine, displaySpeaker, characterId, charDef.name]);
+
+  const isManagerSpeaking = activePortrait.isManager;
+
+  // Smooth typewriter cadence synced with continuous speaker voice mumble (pauses naturally on punctuation)
+  useEffect(() => {
+    if (!fullText) {
+      setRevealedChars(0);
+      return;
+    }
+    if (skipNextTypewriterRef.current) {
+      skipNextTypewriterRef.current = false;
+      setRevealedChars(fullText.length);
+      lastRevealAtRef.current = performance.now();
+      return;
+    }
+    setRevealedChars(0);
+    const total = fullText.length;
+    let mumbleStep = 0;
+    const punctuationRe = /[\s，。！？、；：…—,.!?;:()（）「」【】“”"'\-]/;
+    const timer = window.setInterval(() => {
+      setRevealedChars((prev) => {
+        if (prev >= total) {
+          window.clearInterval(timer);
+          return total;
+        }
+        const next = Math.min(total, prev + 2);
+        const chunk = fullText.slice(prev, next);
+        if (next >= total) {
+          lastRevealAtRef.current = performance.now();
+        } else if (chunk && !punctuationRe.test(chunk[0]) && next % 4 === 0) {
+          sound.playSpeakerMumble(
+            displaySpeaker === '你' ? charDef.name : displaySpeaker,
+            isManagerSpeaking,
+            mumbleStep++,
+            characterId
+          );
+        }
+        return next;
+      });
+    }, 26);
+    return () => window.clearInterval(timer);
+  }, [fullText, displaySpeaker, isManagerSpeaking, characterId, charDef.name]);
+
+  const isTypingDone = revealedChars >= fullText.length;
+  const visibleText = isTypingDone ? fullText : fullText.slice(0, revealedChars);
+  const hasPendingChoice = Boolean(choices && !chosenOption);
+  const showChoices = Boolean(hasPendingChoice && isLastLine && isTypingDone);
 
   const rightSideNpc = useMemo(() => {
     if (!activePortrait.isManager) {
@@ -139,8 +149,6 @@ export function StoryEventModal({
     event.speakerName,
     event.speakerTitle,
   ]);
-
-  const isManagerSpeaking = activePortrait.isManager;
 
   const handleAdvanceOrFinish = useCallback(() => {
     if (!isTypingDone) {
@@ -211,9 +219,9 @@ export function StoryEventModal({
   const speakerLabel = displaySpeaker === '你' ? charDef.name : displaySpeaker;
 
   return (
-    <div className="fixed inset-0 z-50 h-[100dvh] bg-[#0d0705]/62 backdrop-blur-[3px] flex flex-col justify-between items-center px-2.5 sm:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-[max(0.625rem,env(safe-area-inset-bottom))] overflow-hidden">
-      {/* Top Floating Chapter Ribbon (translucent, clean unboxed metadata + vermilion chapter seal) */}
-      <div className="w-full max-w-5xl hud-float rounded-xl px-3.5 py-2 sm:px-5 sm:py-2.5 flex items-center justify-between gap-2.5 sm:gap-4 shrink-0">
+    <div className="fixed inset-0 z-50 h-[100dvh] bg-[#0d0705]/68 backdrop-blur-[3px] flex flex-col justify-between items-center px-2 sm:px-6 pt-[max(0.375rem,env(safe-area-inset-top))] pb-[max(0.375rem,env(safe-area-inset-bottom))] overflow-hidden mobile-vn-backdrop">
+      {/* Top Floating Chapter Ribbon (compact on short landscape phones) */}
+      <div className="w-full max-w-5xl mobile-vn-stage hud-float rounded-xl px-3 py-1.5 sm:px-5 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <VermilionSealStamp
             label={
@@ -236,12 +244,12 @@ export function StoryEventModal({
           <span className="text-[#7c5c38] hidden sm:inline" aria-hidden="true">
             ·
           </span>
-          <h2 className="font-display text-sm sm:text-base md:text-lg font-bold text-[#FFF7E8] truncate">
+          <h2 className="font-display text-xs sm:text-base md:text-lg font-bold text-[#FFF7E8] truncate">
             {event.headline}
           </h2>
         </div>
 
-        <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <span className="text-[11px] sm:text-xs text-[#D4BC9E] font-mono-num whitespace-nowrap">
             {lines ? `${lineIndex + 1} / ${lines.length}` : displayTitle || displaySpeaker}
           </span>
@@ -249,7 +257,7 @@ export function StoryEventModal({
             <button
               type="button"
               onClick={handleSkipToEnd}
-              className="inline-flex items-center gap-1 px-2 py-1 min-h-[34px] text-xs font-medium text-[#E8C97A] hover:text-[#FFF7E8] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-2 py-1 min-h-[32px] text-[11px] sm:text-xs font-medium text-[#E8C97A] hover:text-[#FFF7E8] transition-colors cursor-pointer whitespace-nowrap"
               title="直接跳转至本段末句与抉择"
             >
               <FastForward className="w-3.5 h-3.5" />
@@ -259,10 +267,10 @@ export function StoryEventModal({
         </div>
       </div>
 
-      {/* Visual Novel Stage: Large 3:4 Waist-Up Portraits + Classical Gold-Filigree Dialogue Box */}
-      <div className="w-full max-w-5xl flex flex-col items-stretch mt-auto min-h-0">
+      {/* Visual Novel Stage: Responsive Waist-Up Portraits (auto-shrinks on short mobile landscape screens) + Classical Dialogue Box */}
+      <div className="w-full max-w-5xl mobile-vn-stage flex flex-col items-stretch mt-auto min-h-0">
         {/* Dual Portrait Stage rising smoothly behind top rim of dialogue frame */}
-        <div className="relative flex items-end justify-between px-2 sm:px-10 -mb-5 sm:-mb-7 pointer-events-none select-none shrink-0">
+        <div className="relative flex items-end justify-between px-2 sm:px-10 -mb-4 sm:-mb-7 max-h-[32dvh] sm:max-h-[42dvh] pointer-events-none select-none shrink-0 mobile-vn-portraits">
           {/* Left Portrait: Manager (Player) */}
           <div
             className={`relative flex flex-col items-center transition-all duration-300 ease-out origin-bottom ${
@@ -278,7 +286,7 @@ export function StoryEventModal({
               />
             )}
             <div
-              className="relative w-28 h-36 sm:w-52 sm:h-68 md:w-64 md:h-[330px] rounded-t-2xl overflow-hidden border border-[#cfa356]/75 bg-[#160d09] shadow-[0_14px_40px_rgba(0,0,0,0.72)]"
+              className="relative w-20 h-24 [@media(min-height:480px)]:w-28 [@media(min-height:480px)]:h-36 sm:[@media(min-height:600px)]:w-52 sm:[@media(min-height:600px)]:h-68 md:[@media(min-height:700px)]:w-64 md:[@media(min-height:700px)]:h-[310px] rounded-t-2xl overflow-hidden border border-[#cfa356]/75 bg-[#160d09] shadow-[0_14px_40px_rgba(0,0,0,0.72)]"
               style={{
                 borderColor: isManagerSpeaking ? '#E8C97A' : 'rgba(110, 78, 46, 0.55)',
               }}
@@ -290,7 +298,7 @@ export function StoryEventModal({
                 className="w-full h-full object-cover object-top"
               />
               {/* Seamless warm vignette fade into dialogue frame */}
-              <div className="absolute inset-x-0 bottom-0 h-14 sm:h-20 bg-gradient-to-t from-[#160d09] via-[#160d09]/55 to-transparent" />
+              <div className="absolute inset-x-0 bottom-0 h-10 sm:h-20 bg-gradient-to-t from-[#160d09] via-[#160d09]/55 to-transparent" />
             </div>
           </div>
 
@@ -311,7 +319,7 @@ export function StoryEventModal({
                 />
               )}
               <div
-                className="relative w-28 h-36 sm:w-52 sm:h-68 md:w-64 md:h-[330px] rounded-t-2xl overflow-hidden border bg-[#160d09] shadow-[0_14px_40px_rgba(0,0,0,0.72)]"
+                className="relative w-20 h-24 [@media(min-height:480px)]:w-28 [@media(min-height:480px)]:h-36 sm:[@media(min-height:600px)]:w-52 sm:[@media(min-height:600px)]:h-68 md:[@media(min-height:700px)]:w-64 md:[@media(min-height:700px)]:h-[310px] rounded-t-2xl overflow-hidden border bg-[#160d09] shadow-[0_14px_40px_rgba(0,0,0,0.72)]"
                 style={{
                   borderColor: !isManagerSpeaking ? event.accentColor : 'rgba(110, 78, 46, 0.55)',
                 }}
@@ -322,7 +330,7 @@ export function StoryEventModal({
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
                 />
-                <div className="absolute inset-x-0 bottom-0 h-14 sm:h-20 bg-gradient-to-t from-[#160d09] via-[#160d09]/55 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 h-10 sm:h-20 bg-gradient-to-t from-[#160d09] via-[#160d09]/55 to-transparent" />
               </div>
             </div>
           )}
@@ -330,44 +338,44 @@ export function StoryEventModal({
 
         {/* Classical Chinese Lacquer & Gold-Filigree Dialogue Box */}
         <div className="relative z-20 vn-dialogue-box rounded-2xl text-[#F7EFE2]">
-          <ChaoshanCornerOrnament className="absolute top-2 left-2 w-6 h-6 sm:w-7 sm:h-7 opacity-90" />
-          <ChaoshanCornerOrnament className="absolute top-2 right-2 w-6 h-6 sm:w-7 sm:h-7 rotate-90 opacity-90" />
-          <ChaoshanCornerOrnament className="absolute bottom-2 right-2 w-6 h-6 sm:w-7 sm:h-7 rotate-180 opacity-90" />
-          <ChaoshanCornerOrnament className="absolute bottom-2 left-2 w-6 h-6 sm:w-7 sm:h-7 -rotate-90 opacity-90" />
+          <ChaoshanCornerOrnament className="absolute top-1.5 left-1.5 w-5 h-5 sm:w-7 sm:h-7 opacity-90" />
+          <ChaoshanCornerOrnament className="absolute top-1.5 right-1.5 w-5 h-5 sm:w-7 sm:h-7 rotate-90 opacity-90" />
+          <ChaoshanCornerOrnament className="absolute bottom-1.5 right-1.5 w-5 h-5 sm:w-7 sm:h-7 rotate-180 opacity-90" />
+          <ChaoshanCornerOrnament className="absolute bottom-1.5 left-1.5 w-5 h-5 sm:w-7 sm:h-7 -rotate-90 opacity-90" />
 
           {/* Floating Ornate Speaker Name Plaque perched on top rim */}
           <div
-            className={`absolute -top-4 sm:-top-5 z-30 flex items-center gap-2 vn-nameplate px-3.5 py-1 sm:px-5 sm:py-1.5 rounded-lg transition-all duration-200 ${
-              isManagerSpeaking ? 'left-4 sm:left-10' : 'right-4 sm:right-10'
+            className={`absolute -top-3.5 sm:-top-5 z-30 flex items-center gap-2 vn-nameplate px-3 py-0.5 sm:px-5 sm:py-1.5 rounded-lg transition-all duration-200 ${
+              isManagerSpeaking ? 'left-3 sm:left-10' : 'right-3 sm:right-10'
             }`}
           >
-            <span className="font-display text-sm sm:text-lg font-bold tracking-wider text-[#FFF6E5] whitespace-nowrap">
+            <span className="font-display text-xs sm:text-lg font-bold tracking-wider text-[#FFF6E5] whitespace-nowrap">
               【{speakerLabel}】
             </span>
             {displayTitle && (
-              <span className="text-xs text-[#DFC496] whitespace-nowrap hidden sm:inline">
+              <span className="text-[11px] sm:text-xs text-[#DFC496] whitespace-nowrap hidden sm:inline">
                 {displayTitle}
               </span>
             )}
           </div>
 
-          {/* Main Dialogue Body (internally scrollable on short mobile screens so choices never clip) */}
-          <div className="px-4 pt-6 pb-4 sm:px-9 sm:pt-8 sm:pb-6 space-y-3 sm:space-y-4 max-h-[62dvh] sm:max-h-[68dvh] overflow-y-auto touch-scroll">
+          {/* Main Dialogue Body (internally scrollable on short mobile landscape & portrait screens so choices never clip) */}
+          <div className="px-3.5 pt-5 pb-3 sm:px-9 sm:pt-8 sm:pb-6 space-y-2.5 sm:space-y-4 max-h-[58dvh] [@media(max-height:460px)]:max-h-[64dvh] sm:max-h-[66dvh] overflow-y-auto touch-scroll mobile-vn-body">
             <div
               onClick={handleAdvanceOrFinish}
-              className={`min-h-[64px] sm:min-h-[96px] flex flex-col justify-between ${
+              className={`min-h-[48px] sm:min-h-[88px] flex flex-col justify-between ${
                 !showChoices ? 'cursor-pointer' : ''
               }`}
             >
               {chosenOption && (
-                <div className="text-xs font-semibold text-[#86EFAC] mb-1.5">
+                <div className="text-xs font-semibold text-[#86EFAC] mb-1">
                   已选定抉择 · {chosenOption.label}
                 </div>
               )}
-              <p className="text-[15px] sm:text-base text-[#FFF8EC] leading-[1.8] tracking-[0.015em] whitespace-pre-line">
+              <p className="text-[13.5px] sm:text-base text-[#FFF8EC] leading-[1.68] sm:leading-[1.8] tracking-[0.015em] whitespace-pre-line">
                 {visibleText}
                 {!isTypingDone && (
-                  <span className="inline-block w-1.5 h-4 ml-0.5 align-middle bg-[#E8C97A]" />
+                  <span className="inline-block w-1.5 h-3.5 sm:h-4 ml-0.5 align-middle bg-[#E8C97A]" />
                 )}
               </p>
             </div>

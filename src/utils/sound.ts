@@ -1544,6 +1544,113 @@ class SoundManager {
     this.playTone(pitch, 0.024, 'triangle', 0.024, pitch * 0.88);
   }
 
+  /**
+   * Expressive Animal-Crossing / RPG style continuous vocal mumble syllable synced
+   * to the active speaker in dialogue. Uses a dual-oscillator formant bandpass chain
+   * so every character has a warm, non-fatiguing, recognizable speaking cadence.
+   */
+  playSpeakerMumble(speakerName: string, isManager: boolean, stepIndex: number, characterId?: string) {
+    if (this.muted || this.volume <= 0 || this.sfxVolume <= 0) return;
+    const nowMs = Date.now();
+    if (nowMs - this.lastDialogueTickMs < 54) return;
+    this.lastDialogueTickMs = nowMs;
+
+    const audio = this.ensureContext();
+    if (!audio) return;
+    const { ctx, sfxOut } = audio;
+
+    // Pick character-specific base pitch & formant brightness
+    const name = speakerName || '';
+    let basePitch = 225;
+    let formantHz = 980;
+    let waveType: OscillatorType = 'triangle';
+    let pitchSpan = 42;
+
+    if (isManager) {
+      if (characterId === 'hotel_director') {
+        basePitch = 308;
+        formantHz = 1380;
+        waveType = 'triangle';
+        pitchSpan = 46;
+      } else {
+        basePitch = 198;
+        formantHz = 860;
+        waveType = 'sawtooth';
+        pitchSpan = 34;
+      }
+    } else if (/林汐|苏星遥|女|小姐|千金|探店|博主|姑娘|小雅|阿梅/.test(name)) {
+      basePitch = 330;
+      formantHz = 1480;
+      waveType = 'triangle';
+      pitchSpan = 56;
+    } else if (/陈伯|老|长老|伯|爷|师父|总督|会长/.test(name)) {
+      basePitch = 146;
+      formantHz = 690;
+      waveType = 'sawtooth';
+      pitchSpan = 26;
+    } else if (/沈|厨|主厨|阿海|大壮|叔|哥/.test(name)) {
+      basePitch = 172;
+      formantHz = 780;
+      waveType = 'sawtooth';
+      pitchSpan = 32;
+    } else if (/核查|督察|检查|官员|经理|专员/.test(name)) {
+      basePitch = 212;
+      formantHz = 1040;
+      waveType = 'triangle';
+      pitchSpan = 28;
+    } else {
+      // Deterministic voice fingerprint from speaker name hash
+      let hash = 0;
+      for (let i = 0; i < name.length; i++) {
+        hash = (hash * 31 + name.charCodeAt(i)) % 997;
+      }
+      basePitch = 175 + (hash % 145);
+      formantHz = 760 + (hash % 640);
+      waveType = hash % 2 === 0 ? 'triangle' : 'sawtooth';
+    }
+
+    // Natural prosody contour: gentle phrase intonation rise/fall per syllable
+    const contour = [0, 0.45, -0.25, 0.72, 0.15, -0.4, 0.55, -0.1][stepIndex % 8];
+    const startFreq = Math.max(105, basePitch + contour * pitchSpan);
+    const endFreq = Math.max(95, startFreq * (stepIndex % 3 === 0 ? 1.07 : 0.94));
+    const dur = 0.058 + (stepIndex % 3) * 0.01;
+    const t0 = ctx.currentTime;
+
+    const osc = ctx.createOscillator();
+    osc.type = waveType;
+    osc.frequency.setValueAtTime(startFreq, t0);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, t0 + dur);
+
+    // Sub-harmonic warmth oscillator for human vocal fullness
+    const subOsc = ctx.createOscillator();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(startFreq * 0.5, t0);
+    subOsc.frequency.exponentialRampToValueAtTime(endFreq * 0.5, t0 + dur);
+
+    // Vocal tract vowel formant filter (cycles gently across ah/eh/oh vowels)
+    const vowelMult = [0.88, 1.12, 0.96, 1.24, 1.02][stepIndex % 5];
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(formantHz * vowelMult, t0);
+    filter.Q.setValueAtTime(2.6, t0);
+
+    const gain = ctx.createGain();
+    const sfxGain = Math.min(0.18, 0.11);
+    gain.gain.setValueAtTime(0.0001, t0);
+    gain.gain.linearRampToValueAtTime(sfxGain, t0 + 0.011);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+    osc.connect(filter);
+    subOsc.connect(filter);
+    filter.connect(gain);
+    gain.connect(sfxOut);
+
+    osc.start(t0);
+    subOsc.start(t0);
+    osc.stop(t0 + dur + 0.01);
+    subOsc.stop(t0 + dur + 0.01);
+  }
+
   /** Tactile scroll/parchment page turn for story advancement & ending epilogue */
   playPageFlip() {
     this.playNoiseBurst(0.095, 'bandpass', 2200, 0.055, 0, 1.1);

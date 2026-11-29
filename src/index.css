@@ -409,4 +409,119 @@ select:focus-visible {
   }
 }
 
+/* ============================================================================
+   Mobile Viewport Modal Framing (Prevents Menus Swallowing 100% of Phone Screen)
+   - Leaves visible breathing room around dimmed restaurant backdrop on iOS / Android / HarmonyOS
+   - Targets landscape phones (<=960w x <=540h) and narrow portrait phones (<=640w)
+   - Keeps desktop monitors (>=1024w x >=600h) spacious and untouched
+   ============================================================================ */
+
+@media (max-width: 960px) and (max-height: 540px) {
+  .mobile-modal-backdrop {
+    padding-top: max(12px, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px)) !important;
+    padding-left: max(28px, env(safe-area-inset-left, 0px)) !important;
+    padding-right: max(28px, env(safe-area-inset-right, 0px)) !important;
+  }
+
+  .mobile-modal-window {
+    width: min(82vw, 700px) !important;
+    max-width: min(82vw, 700px) !important;
+    max-height: 78dvh !important;
+    border-radius: 14px !important;
+  }
+
+  .mobile-modal-window-fixed {
+    width: min(82vw, 720px) !important;
+    max-width: min(82vw, 720px) !important;
+    height: 78dvh !important;
+    max-height: 78dvh !important;
+    border-radius: 14px !important;
+  }
+
+  .mobile-modal-compact {
+    width: min(74vw, 540px) !important;
+    max-width: min(74vw, 540px) !important;
+    max-height: 78dvh !important;
+    border-radius: 14px !important;
+  }
+
+  .mobile-modal-window > header,
+  .mobile-modal-window-fixed > header,
+  .mobile-modal-compact > header {
+    padding-top: 0.45rem !important;
+    padding-bottom: 0.45rem !important;
+    padding-left: 0.85rem !important;
+    padding-right: 0.85rem !important;
+  }
+
+  .mobile-vn-backdrop {
+    padding-top: max(8px, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: max(10px, env(safe-area-inset-bottom, 0px)) !important;
+    padding-left: max(24px, env(safe-area-inset-left, 0px)) !important;
+    padding-right: max(24px, env(safe-area-inset-right, 0px)) !important;
+  }
+
+  .mobile-vn-stage {
+    width: min(84vw, 680px) !important;
+    max-width: min(84vw, 680px) !important;
+  }
+
+  .mobile-vn-portraits {
+    max-height: 22dvh !important;
+    margin-bottom: -10px !important;
+  }
+
+  .mobile-vn-body {
+    max-height: 46dvh !important;
+    padding-top: 1.05rem !important;
+    padding-bottom: 0.65rem !important;
+  }
+
+  .mobile-dock-panel {
+    max-width: min(76vw, 600px) !important;
+    max-height: 42dvh !important;
+  }
+}
+
+@media (max-width: 640px) and (min-height: 541px) {
+  .mobile-modal-backdrop {
+    padding-top: max(18px, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: max(18px, env(safe-area-inset-bottom, 0px)) !important;
+    padding-left: max(18px, env(safe-area-inset-left, 0px)) !important;
+    padding-right: max(18px, env(safe-area-inset-right, 0px)) !important;
+  }
+
+  .mobile-modal-window {
+    width: min(88vw, 440px) !important;
+    max-width: min(88vw, 440px) !important;
+    max-height: 76dvh !important;
+    border-radius: 16px !important;
+  }
+
+  .mobile-modal-window-fixed {
+    width: min(88vw, 440px) !important;
+    max-width: min(88vw, 440px) !important;
+    height: 76dvh !important;
+    max-height: 76dvh !important;
+    border-radius: 16px !important;
+  }
+
+  .mobile-modal-compact {
+    width: min(86vw, 400px) !important;
+    max-width: min(86vw, 400px) !important;
+    max-height: 74dvh !important;
+    border-radius: 16px !important;
+  }
+
+  .mobile-vn-stage {
+    width: min(90vw, 440px) !important;
+    max-width: min(90vw, 440px) !important;
+  }
+
+  .mobile-vn-body {
+    max-height: 48dvh !important;
+  }
+}
+
 

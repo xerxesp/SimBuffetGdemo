@@ -70,7 +70,12 @@ export interface IsoMapMetrics {
   centerY: number;
 }
 
+const isoMapMetricsCache = new Map<number, IsoMapMetrics>();
+
 export function getIsoMapMetrics(shopLevel = 1): IsoMapMetrics {
+  const cached = isoMapMetricsCache.get(shopLevel);
+  if (cached) return cached;
+
   const bounds = getFrontHallBounds(shopLevel);
   const entrance = getFrontHallEntranceLayout(shopLevel);
   const frontW = bounds.width;
@@ -104,7 +109,7 @@ export function getIsoMapMetrics(shopLevel = 1): IsoMapMetrics {
   minY -= 14;
   maxY += 28;
 
-  return {
+  const metrics: IsoMapMetrics = {
     frontW,
     frontH,
     minX,
@@ -116,6 +121,8 @@ export function getIsoMapMetrics(shopLevel = 1): IsoMapMetrics {
     centerX: (minX + maxX) * 0.5,
     centerY: (minY + maxY) * 0.5,
   };
+  isoMapMetricsCache.set(shopLevel, metrics);
+  return metrics;
 }
 
 // Base Lv.1 constants kept exported for backwards compatibility
@@ -184,6 +191,11 @@ let atmoSweepStartSec = -10;
 let atmoSweepKind: 'SEASON' | 'WEATHER' = 'WEATHER';
 let atmoSweepColor = 'rgba(255, 226, 152, 0.22)';
 
+// Offscreen static architectural layer cache (backdrop + foundation slab + floors + outer walls)
+// Eliminates redundant 200+ polygon geometry fills every frame during long sessions!
+let staticLayerCanvas: HTMLCanvasElement | null = null;
+let staticLayerKey = '';
+
 // ==========================================
 // MAIN UNIFIED ISOMETRIC GRAND MAP RENDERER
 // ==========================================
@@ -212,42 +224,93 @@ export function renderUnifiedIsoCanvas(
     rushHourActive: world.rushHourActive,
   };
 
-  // 1. Style-3 Deep Architectural Jade-Slate Backdrop Void (weather & time-of-day reactive)
-  drawIsoArchitecturalBackdrop(ctx, backingWidth, backingHeight, vt.scale, atmo);
-
-  // 2. Transform into Unified Isometric Architectural Space & Render Multi-Layer Cutaway Slab
-  ctx.save();
-  ctx.setTransform(vt.scale, 0, 0, vt.scale, vt.offsetX, vt.offsetY);
-  drawIsoFoundationSlab(ctx, frontW, frontH, UNIFIED_MIN_Y, UNIFIED_MAX_X);
-
-  // 3. Textured Architectural Floors, Sunbeams, Lantern Pools, Welcome Runner & Wall-Base AO
   const activeBackstageRoom =
     world.activeScene === 'BACKSTAGE' ? getBackstagePlayerRoom(world) : null;
-  drawIsoSceneFloors(
-    ctx,
-    world,
+  let hoverRoomId = '';
+  if (hoverPos) {
+    for (const r of BACKSTAGE_ROOMS) {
+      const rwy = r.y + BACKSTAGE_OFFSET_Y;
+      if (hoverPos.x >= r.x && hoverPos.x <= r.x + r.w && hoverPos.y >= rwy && hoverPos.y <= rwy + r.h) {
+        hoverRoomId = r.id;
+        break;
+      }
+    }
+  }
+  const hasAnimatedFloor = world.weather === 'RAINY' || world.weather === 'TYPHOON';
+  const timeBucket = hasAnimatedFloor ? Math.floor(timeSec * 6) : Math.floor(atmo.dayProgress * 14);
+  const nextStaticKey = [
+    backingWidth,
+    backingHeight,
+    Math.round(vt.scale * 1000),
+    Math.round(vt.offsetX),
+    Math.round(vt.offsetY),
+    world.shopLevel,
     decor.id,
-    frontW,
-    frontH,
-    activeBackstageRoom,
-    hoverPos,
-    UNIFIED_MIN_Y,
-    UNIFIED_MAX_X,
-    BACKSTAGE_OFFSET_Y,
-    atmo
-  );
+    world.season,
+    world.weather,
+    world.phase,
+    world.holiday,
+    world.rushHourActive ? 1 : 0,
+    activeBackstageRoom ?? '',
+    hoverRoomId,
+    timeBucket,
+  ].join('|');
 
-  // 4. Architectural Cutaway Walls, Wainscoting Panels, Lattice Windows, Shanshui Screen & Archways
-  drawIsoSceneWalls(
-    ctx,
-    frontW,
-    frontH,
-    UNIFIED_MIN_Y,
-    UNIFIED_MAX_X,
-    BACKSTAGE_OFFSET_Y,
-    decor.id,
-    atmo
-  );
+  if (typeof document !== 'undefined') {
+    if (!staticLayerCanvas) {
+      staticLayerCanvas = document.createElement('canvas');
+    }
+    if (staticLayerCanvas.width !== backingWidth || staticLayerCanvas.height !== backingHeight) {
+      staticLayerCanvas.width = backingWidth;
+      staticLayerCanvas.height = backingHeight;
+      staticLayerKey = '';
+    }
+    if (staticLayerKey !== nextStaticKey) {
+      const sctx = staticLayerCanvas.getContext('2d');
+      if (sctx) {
+        sctx.setTransform(1, 0, 0, 1, 0, 0);
+        sctx.clearRect(0, 0, backingWidth, backingHeight);
+        // 1. Style-3 Deep Architectural Jade-Slate Backdrop Void
+        drawIsoArchitecturalBackdrop(sctx, backingWidth, backingHeight, vt.scale, atmo);
+        // 2. Foundation Slab, Floors & Cutaway Walls
+        sctx.save();
+        sctx.setTransform(vt.scale, 0, 0, vt.scale, vt.offsetX, vt.offsetY);
+        drawIsoFoundationSlab(sctx, frontW, frontH, UNIFIED_MIN_Y, UNIFIED_MAX_X);
+        drawIsoSceneFloors(
+          sctx,
+          world,
+          decor.id,
+          frontW,
+          frontH,
+          activeBackstageRoom,
+          hoverPos,
+          UNIFIED_MIN_Y,
+          UNIFIED_MAX_X,
+          BACKSTAGE_OFFSET_Y,
+          atmo
+        );
+        drawIsoSceneWalls(
+          sctx,
+          frontW,
+          frontH,
+          UNIFIED_MIN_Y,
+          UNIFIED_MAX_X,
+          BACKSTAGE_OFFSET_Y,
+          decor.id,
+          atmo
+        );
+        sctx.restore();
+      }
+      staticLayerKey = nextStaticKey;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(staticLayerCanvas, 0, 0);
+  } else {
+    drawIsoArchitecturalBackdrop(ctx, backingWidth, backingHeight, vt.scale, atmo);
+  }
+
+  ctx.save();
+  ctx.setTransform(vt.scale, 0, 0, vt.scale, vt.offsetX, vt.offsetY);
 
   // ==========================================
   // 5. DEPTH-SORTED 3D PROPS, STATIONS, TABLES & CHARACTERS
@@ -391,40 +454,96 @@ export function renderUnifiedIsoCanvas(
     });
   });
 
-  // 5G. Hired Staff in Front Hall (4-dir multi-frame walk & interaction animations!)
+  // 5G. Hired Staff (Front Hall active duty OR Backstage Restroom / Dormitory break seats when resting!)
   const canChatStaff =
     !world.mainStoryCompleted && (world.phase === 'PREP' || world.phase === 'CLOSING');
+  const restroomRoom = BACKSTAGE_ROOMS.find((r) => r.id === 'restroom');
+  const dormRoom = BACKSTAGE_ROOMS.find((r) => r.id === 'dormitory');
+  const restSeats: Array<{ wx: number; wy: number; facing: 'SE' | 'SW' }> = [
+    // Seats 0 & 1: Backstage Restroom wooden break chairs around the tea table
+    {
+      wx: (restroomRoom?.x ?? 28) + 224,
+      wy: (restroomRoom?.y ?? 362) + 134 + BACKSTAGE_OFFSET_Y,
+      facing: 'SE',
+    },
+    {
+      wx: (restroomRoom?.x ?? 28) + 230,
+      wy: (restroomRoom?.y ?? 362) + 196 + BACKSTAGE_OFFSET_Y,
+      facing: 'SW',
+    },
+    // Seats 2 & 3: Backstage Dormitory tea lounge cushions
+    {
+      wx: (dormRoom?.x ?? 644) + 102,
+      wy: (dormRoom?.y ?? 362) + 168 + BACKSTAGE_OFFSET_Y,
+      facing: 'SE',
+    },
+    {
+      wx: (dormRoom?.x ?? 644) + 156,
+      wy: (dormRoom?.y ?? 362) + 174 + BACKSTAGE_OFFSET_Y,
+      facing: 'SW',
+    },
+  ];
+
   for (const s of world.staff) {
     const preset = getStaffVisualPreset(s.role);
     const staffAnim = resolveStaffAnimAndFacing(s, world, timeSec);
+    const isResting = Boolean(s.isResting);
+    const seat = isResting ? restSeats[(s.restSeatIndex ?? 0) % restSeats.length] : null;
+    const drawWx = seat ? seat.wx : s.x;
+    const drawWy = seat ? seat.wy : s.y;
+    const seedVal = s.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+
     items.push({
-      depth: s.x + s.y,
+      depth: drawWx + drawWy + (isResting ? 1.5 : 0),
       draw: () => {
         drawIsoCharacter(ctx, {
-          wx: s.x,
-          wy: s.y,
+          wx: drawWx,
+          wy: drawWy,
           archetype: preset.archetype,
           staffRole: s.role,
+          specialStaffId: s.specialStaffId,
           bodyColor: preset.bodyColor,
           trimColor: preset.trimColor,
           pantsColor: preset.pantsColor,
           hairColor: preset.hairColor,
           hairStyle: preset.hairStyle,
-          facing: staffAnim.facing,
-          animState: staffAnim.animState,
+          seated: isResting,
+          facing: seat ? seat.facing : staffAnim.facing,
+          animState: isResting ? 'RESTING' : staffAnim.animState,
           animTime: staffAnim.animTime,
-          walkCycle: s.walkCycle,
-          carrying: s.carrying,
-          highlightRing:
-            canChatStaff && !world.staffChattedTodayIds.includes(s.id)
+          walkCycle: isResting ? 0 : s.walkCycle,
+          carrying: isResting ? 'NONE' : s.carrying,
+          isResting,
+          restMoraleRatio: s.morale / 100,
+          seed: seedVal,
+          highlightRing: isResting
+            ? 'rgba(74, 222, 128, 0.55)'
+            : canChatStaff && !world.staffChattedTodayIds.includes(s.id)
               ? 'rgba(232, 201, 122, 0.75)'
               : undefined,
           scale: ISO_CHARACTER_ROLE_SCALE.STAFF,
         });
-        if (canChatStaff && !world.staffChattedTodayIds.includes(s.id)) {
+        if (isResting) {
           const sp = worldToIso(
-            s.x,
-            s.y,
+            drawWx,
+            drawWy,
+            getIsoCharacterHeadAnchorZ(ISO_CHARACTER_ROLE_SCALE.STAFF, 10)
+          );
+          const ratio = Math.max(0, Math.min(1, s.morale / 100));
+          ctx.fillStyle = 'rgba(15, 32, 26, 0.88)';
+          ctx.fillRect(sp.x - 18, sp.y - 1, 36, 4.6);
+          ctx.fillStyle = '#4ADE80';
+          ctx.fillRect(sp.x - 17, sp.y, 34 * ratio, 2.6);
+          drawIsoTextTag(ctx, `☕ 休整中 · 士气${Math.round(s.morale)}%`, sp.x, sp.y - 11, {
+            color: '#D1FAE5',
+            bg: 'rgba(14, 38, 28, 0.9)',
+            border: '#34D399',
+            fontSize: 9,
+          });
+        } else if (canChatStaff && !world.staffChattedTodayIds.includes(s.id)) {
+          const sp = worldToIso(
+            drawWx,
+            drawWy,
             getIsoCharacterHeadAnchorZ(ISO_CHARACTER_ROLE_SCALE.STAFF, 11) +
               Math.sin(timeSec * 3.5 + s.x) * 2
           );
@@ -463,6 +582,7 @@ export function renderUnifiedIsoCanvas(
         wx: managerWx,
         wy: managerWy,
         archetype: 'MANAGER',
+        characterId: world.characterId,
         bodyColor: '#6D282C',
         trimColor: '#F6DA8D',
         pantsColor: '#363231',

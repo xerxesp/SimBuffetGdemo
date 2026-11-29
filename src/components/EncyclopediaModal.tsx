@@ -21,8 +21,8 @@ export function EncyclopediaModal({ encyclopedia, onClose }: EncyclopediaModalPr
   const totalAchCount = ACHIEVEMENTS_CATALOG.length;
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4">
-      <div className="game-panel w-full max-w-4xl rounded-xl p-4 sm:p-6 text-[#F7EFE2] flex flex-col max-h-[92dvh]">
+    <div className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4 mobile-modal-backdrop">
+      <div className="game-panel mobile-modal-window w-full max-w-4xl rounded-xl p-4 sm:p-6 text-[#F7EFE2] flex flex-col max-h-[92dvh]">
         {/* Header */}
         <div className="flex items-start sm:items-center justify-between gap-3 pb-3 sm:pb-3.5 border-b border-[#593b25]">
           <div className="flex items-center gap-2.5 min-w-0">

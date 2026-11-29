@@ -17,8 +17,8 @@ export function GameOverModal({
   const chapterDef = MAIN_CHAPTERS[Math.min(world.mainChapter, MAIN_CHAPTERS.length) - 1];
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#0d0604]/86 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4">
-      <div className="game-panel w-full max-w-xl max-h-[92dvh] flex flex-col rounded-xl overflow-hidden border-[#b83b24] text-[#F7EFE2]">
+    <div className="fixed inset-0 z-50 bg-[#0d0604]/86 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4 mobile-modal-backdrop">
+      <div className="game-panel mobile-modal-compact w-full max-w-xl max-h-[92dvh] flex flex-col rounded-xl overflow-hidden border-[#b83b24] text-[#F7EFE2]">
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-gradient-to-b from-[#3d1713] to-[#240d0a] border-b border-[#8e2715] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 sm:gap-2.5 text-[#F87171]">
             <ShieldAlert className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
@@ -26,7 +26,7 @@ export function GameOverModal({
               经营失败 · 停业通告
             </h2>
           </div>
-          <span className="text-xs font-mono-num text-[#DFBFB8] shrink-0">第 {world.day} 天</span>
+          <span className="text-xs font-mono-num text-[#DFBFB8] shrink-0">第 {world.day} 周</span>
         </div>
 
         <div className="p-4 sm:p-6 space-y-4 sm:space-y-5 overflow-y-auto touch-scroll">
@@ -50,9 +50,9 @@ export function GameOverModal({
 
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className="game-inset p-3 rounded-lg">
-              <div className="text-[11px] text-[#C5AE92]">营业天数</div>
+              <div className="text-[11px] text-[#C5AE92]">营业周数</div>
               <div className="font-mono-num text-lg font-bold text-[#FFF6E5] mt-0.5">
-                {world.day} 天
+                {world.day} 周
               </div>
             </div>
             <div className="game-inset p-3 rounded-lg">

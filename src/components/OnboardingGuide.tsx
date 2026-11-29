@@ -65,7 +65,7 @@ const GUIDE_STEPS: GuideStepDef[] = [
     whereTag: '左侧金框高亮「门店配置 [C]」· 底部键 7',
     body: '正式迎客前，把菜品、人手与明档热菜检查妥当，开市后就能从容应对高峰：',
     checklist: [
-      '点击左侧高亮的「门店配置 [C]」查看今日上架海鲜与锅底，有余钱可去发展树排队解锁新档口/菜品',
+      '点击左侧高亮的「门店配置 [C]」查看本周上架海鲜与锅底，有余钱可去发展树排队解锁新档口/菜品',
       '看底部「7 烹制熟食」存量，想提前热锅出菜可直接点击现烹几份备用',
       '准备期与闭店期均可直接点击画面里的员工交谈，恢复士气并触发日常互动',
     ],
@@ -145,7 +145,7 @@ const GUIDE_STEPS: GuideStepDef[] = [
     body: '22:00 停止迎新进入闭店收尾！系统不会强行自动结算，请先做好这两件关键收尾事：',
     checklist: [
       '等店内余客买单离席，用 4/5/6 清光所有脏桌与脏碗（全清可白赚卫生 +6 奖励！）',
-      '点左侧高亮的「进入后场 [M]」走进「冷链活鲜库」或「店长办公室」，点击「闭店冷链补货」为低库存海鲜与熟食原料下单（次日闭店入库；雇佣库存采购员可自动补单）',
+      '点左侧高亮的「进入后场 [M]」走进「冷链活鲜库」或「店长办公室」，点击「闭店冷链补货」为低库存海鲜与熟食原料下单（下周闭店入库；雇佣库存采购员可自动补单）',
       '顺手巡视「卫生间（保洁）」「机电设备间（¥30 检修）」「员工宿舍（¥40 宵夜回士气）」；办公室还可发兼职或加急直采原料，点上方「4.后场七房」查看全部房间用途',
     ],
     actionKey: 'BACKSTAGE',
@@ -156,10 +156,10 @@ const GUIDE_STEPS: GuideStepDef[] = [
     stageLabel: '三、闭店收尾',
     title: '9/9 · 手动点击右下角打烊结算',
     whereTag: '右下角金圈高亮「手动结算」印玺',
-    body: '余客离场且补货清扫都完成后，点击右下角发光的金色圆形「手动结算 / 打烊结算」印玺即可结清本日账本！',
+    body: '余客离场且补货清扫都完成后，点击右下角发光的金色圆形「手动结算 / 打烊结算」印玺即可结清本周账本！',
     checklist: [
-      '打烊结算会汇总今日营收、薪资租金、成就解锁，并自动保存进度至「自动存档」',
-      '每逢第 15、30 天等半月节点，闭店结算时会迎来联合检查组查验设备、卫生与备货',
+      '打烊结算会汇总本周营收、薪资租金、成就解锁，并自动保存进度至「自动存档」',
+      '每逢第 2、4 周等双周节点，闭店结算时会迎来联合检查组查验设备、卫生与备货',
       '随时可点击顶部栏右侧「? 引导」再次翻看三阶段流程与「4.后场七房」功能详解！',
     ],
   },
@@ -182,7 +182,7 @@ const BACKSTAGE_ROOM_GUIDES: BackstageRoomGuideDef[] = [
     pos: '后排最左',
     accent: '#38BDF8',
     action: '换水增氧巡检 · 闭店冷链补货',
-    detail: '闭店收尾时可在此给上架海鲜与熟食原料下单补货（次日闭店入库，价格随四季行情浮动）；日常换水增氧维护鲜度。',
+    detail: '闭店收尾时可在此给全品类可上架海鲜与熟食原料下单补货（下周闭店入库，价格随四季行情浮动）；日常换水增氧维护鲜度。',
     npc: '神秘访客：林汐（活鲜专精，2 段招募支线免费入队）',
   },
   {
@@ -241,7 +241,7 @@ const BUTTON_CHEATSHEET = [
   { area: '左上角 5 枚圆章', desc: '门店配置[C] · 进入后场[M] · 主线见闻 · 商战经营[B] · 堂口记事' },
   { area: '顶部状态与工具栏', desc: '资金/口碑/卫生/净脏盘/熟食/违规点 · 天气节庆 · 1x/2x · 暂停[P] · 存档 · 图鉴 · 设置' },
   { area: '底部 1~7 快捷调度', desc: '1迎宾 · 2上锅 · 3冰台补菜 · 4收脏桌 · 5洗碗 · 6摆餐具 · 7烹熟食（也可直接点画面工位）' },
-  { area: '后场 [M] 七房巡视', desc: 'WASD/点房间或底部快捷栏进房 · 标「!」有可招募特聘伙伴 · 标「补」提示闭店冷链补货 · 每房每日 1 次巡视剧情' },
+  { area: '后场 [M] 七房巡视', desc: 'WASD/点房间或底部快捷栏进房 · 标「!」有可招募特聘伙伴 · 标「补」提示闭店冷链补货 · 每房每周 1 次巡视剧情' },
   { area: '右下角金色大印玺', desc: '准备期点「正式开店」 · 营业中看倒计时 · 闭店后手动点「打烊结算」' },
 ];
 
@@ -266,8 +266,8 @@ export function OnboardingGuide({
   if (showIntroModal) {
     const charDef = getCharacterDef(world.characterId);
     return (
-      <div className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4 pointer-events-auto">
-        <div className="game-panel w-full max-w-[700px] max-h-[92dvh] overflow-y-auto touch-scroll rounded-2xl border-2 border-[#E8C97A] shadow-[0_24px_60px_rgba(0,0,0,0.9)]">
+      <div className="fixed inset-0 z-50 bg-[#0d0604]/82 backdrop-blur-[2px] flex items-center justify-center p-2.5 sm:p-4 pointer-events-auto mobile-modal-backdrop">
+        <div className="game-panel mobile-modal-compact w-full max-w-[700px] max-h-[92dvh] overflow-y-auto touch-scroll rounded-2xl border-2 border-[#E8C97A] shadow-[0_24px_60px_rgba(0,0,0,0.9)]">
           <div className="grid grid-cols-1 sm:grid-cols-[200px_1fr]">
             {/* Left: Chosen Manager Portrait Frame */}
             <div className="relative bg-[#160c08] border-b sm:border-b-0 sm:border-r border-[#593b25] flex flex-col">
@@ -290,7 +290,7 @@ export function OnboardingGuide({
                     {charDef.name}
                   </div>
                   <div className="text-[11px] font-semibold mt-0.5" style={{ color: charDef.accentColor }}>
-                    {charDef.title} · 第 1 天上任
+                    {charDef.title} · 第 1 周上任
                   </div>
                   <div className="mt-1.5 text-[10px] text-[#E8C97A] bg-[#24140d]/90 border border-[#6e4c2a] rounded px-2 py-1 leading-snug">
                     专属绝技：{charDef.perkSummary}
@@ -300,18 +300,18 @@ export function OnboardingGuide({
             </div>
 
             {/* Right: Opening Guide Briefing */}
-            <div className="p-5 flex flex-col justify-between gap-4">
+            <div className="p-4 sm:p-5 flex flex-col justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[#E8C97A] text-xs font-bold">
                   <Sparkles className="w-4 h-4 shrink-0" />
-                  <span>新店长首日开店引导</span>
+                  <span>新店长首周开店引导</span>
                 </div>
                 <h2 className="font-display text-xl sm:text-2xl font-bold text-[#FFF6E5] mt-1">
                   欢迎接掌《潮鲜沸鼎》！
                 </h2>
                 <p className="text-xs text-[#DFCDB6] leading-relaxed mt-1.5">
-                  今天是开张第 1 天，目前处于<strong className="text-[#F6DA8D]">「开店前准备期」（时间已暂停）</strong>。
-                  接下来我会配合画面金色高亮提示，一步步带你完成首日全流程：
+                  本周是开张第 1 周（1 回合 = 1 周，四季各 4 周），目前处于<strong className="text-[#F6DA8D]">「开店前准备期」（时间已暂停）</strong>。
+                  接下来我会配合画面金色高亮提示，一步步带你完成首周全流程：
                 </p>
 
                 {/* 3-Stage Day-1 Roadmap */}
@@ -347,7 +347,7 @@ export function OnboardingGuide({
                     <div className="text-[11px] leading-snug">
                       <div className="font-bold text-[#FFF6E5]">闭店收尾（清场 · 进后场冷库补货 · 手动结算）</div>
                       <div className="text-[#C5AE92] mt-0.5">
-                        22:00 闭店后不会自动结账：先清光脏桌并进后场冷库采购次日海鲜，最后手动点击右下角「手动结算」。
+                        22:00 闭店后不会自动结账：先清光脏桌并进后场冷库采购下周海鲜，最后手动点击右下角「手动结算」。
                       </div>
                     </div>
                   </div>

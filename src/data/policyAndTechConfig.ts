@@ -8,7 +8,7 @@ import {
   TechTreeNodeDef,
 } from '../types/game';
 
-export const REGIME_SWITCH_COOLDOWN_DAYS = 3;
+export const REGIME_SWITCH_COOLDOWN_DAYS = 2;
 
 // ==========================================
 // 1. DINING STORE TYPES (门店档次 / 店面类型)
@@ -77,7 +77,7 @@ export const DINING_REGIMES: DiningRegimeDef[] = [
     eraLabel: '阶段五 · 终极传奇店面',
     baseTicketPrice: 528,
     purchaseCost: 4800,
-    setupDays: 3,
+    setupDays: 2,
     customerRateMult: 0.72,
     vipBonus: 0.34,
     accentColor: '#F472B6',

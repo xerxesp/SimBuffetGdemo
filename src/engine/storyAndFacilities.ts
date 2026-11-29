@@ -424,7 +424,7 @@ export function placeClosingProcurementOrder(
     if (!autoOrdered) {
       pushAlert(
         world,
-        '冷链补货采购单需在每日「闭店收尾（22:00 后）」统一下单，次日闭店后准时送达入库！',
+        '冷链补货采购单需在每周「闭店收尾（22:00 后）」统一下单，下周闭店后准时送达入库！',
         'warning'
       );
     }
@@ -467,7 +467,7 @@ export function placeClosingProcurementOrder(
     sound.playIceRestock();
     pushAlert(
       world,
-      `已下单采购「${itemName} ×${quantity}」（花费 ¥${totalCost}），将于第 ${world.day + 1} 天闭店后到货入库！`,
+      `已下单采购「${itemName} ×${quantity}」（花费 ¥${totalCost}），将于第 ${world.day + 1} 周闭店后到货入库！`,
       'success'
     );
   }
@@ -1301,7 +1301,7 @@ export function postPartTimeJob(world: GameWorld, jobId: string): boolean {
   sound.playHireStamp();
   pushAlert(
     world,
-    `办公室已发布「${job.title}」并即时到岗（不占编制 · 签约 ${job.durationDays} 天 · 日薪 ¥${job.dailyWage}）！`,
+    `办公室已发布「${job.title}」并即时到岗（不占编制 · 签约 ${job.durationDays} 周 · 周薪 ¥${job.dailyWage}）！`,
     'success'
   );
   return true;

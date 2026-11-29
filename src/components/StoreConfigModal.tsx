@@ -298,12 +298,12 @@ export function StoreConfigModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#0d0604]/85 backdrop-blur-[3px] flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-[#0d0604]/85 backdrop-blur-[3px] flex items-center justify-center p-2 sm:p-4 mobile-modal-backdrop"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="game-panel w-[97vw] sm:w-[96vw] max-w-[1220px] h-[93dvh] sm:h-[90dvh] rounded-xl overflow-hidden flex flex-col text-[#F7EFE2]">
+      <div className="game-panel mobile-modal-window-fixed w-[97vw] sm:w-[96vw] max-w-[1220px] h-[93dvh] sm:h-[90dvh] rounded-xl overflow-hidden flex flex-col text-[#F7EFE2]">
         {/* TOP BRASS & LACQUER HEADER */}
         <header className="px-3.5 sm:px-5 py-2.5 sm:py-3 bg-gradient-to-b from-[#331f15] to-[#1d110c] border-b-2 border-[#b58942] flex items-center justify-between gap-2.5 sm:gap-4 shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -323,7 +323,7 @@ export function StoreConfigModal({
               <p className="text-[11px] text-[#C5AE92] truncate hidden sm:block">
                 {isPrep
                   ? '开店前筹备期：消耗升级点与资金启动天赋研发、购置装潢新店面类型、扩建 10 大区域位与特色分区、配置菜单与团队'
-                  : '营业/闭店阶段：当前仅供查看进度；天赋研发、店面装潢、区域扩建与菜单配置均需在每日「开店前准备」阶段执行'}
+                  : '营业/闭店阶段：当前仅供查看进度；天赋研发、店面装潢、区域扩建与菜单配置均需在每周「开店前准备」阶段执行'}
               </p>
             </div>
           </div>
@@ -408,33 +408,33 @@ export function StoreConfigModal({
         {tab === 'POLICY' && (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-gradient-to-b from-[#1e120c] to-[#140b07]">
             {/* 1. Active Store Type Ribbon + Switcher Toggle */}
-            <div className="px-5 py-3 bg-[#24150e] border-b border-[#593b25] flex flex-wrap items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-3.5 min-w-0">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3 bg-[#24150e] border-b border-[#593b25] flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
                 <div
-                  className="w-10 h-10 rounded-lg border-2 flex items-center justify-center shrink-0"
+                  className="w-8 h-8 sm:w-10 sm:h-10 rounded-lg border-2 hidden sm:flex items-center justify-center shrink-0"
                   style={{
                     borderColor: activeRegime.accentColor,
                     background: 'rgba(20, 11, 7, 0.9)',
                     color: activeRegime.accentColor,
                   }}
                 >
-                  <Crown className="w-5 h-5" />
+                  <Crown className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <span className="text-[11px] text-[#C5AE92]">{activeRegime.eraLabel}</span>
-                    <h3 className="font-display text-base font-bold text-[#FFF6E5]">
-                      当前店面类型：{activeRegime.name}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] sm:text-[11px] text-[#C5AE92] hidden sm:inline">{activeRegime.eraLabel}</span>
+                    <h3 className="font-display text-sm sm:text-base font-bold text-[#FFF6E5]">
+                      店面：{activeRegime.name}
                     </h3>
                     <span className="font-mono-num text-xs font-bold text-[#F6DA8D]">
-                      当前餐位 ¥{ticketPreview.effectivePrice}/位
+                      ¥{ticketPreview.effectivePrice}/位
                     </span>
-                    <span className="text-[11px] text-[#86EFAC]">
+                    <span className="text-[11px] text-[#86EFAC] hidden md:inline">
                       客流 ×{policyBonuses.customerRateMult.toFixed(2)} · 贵宾 +
                       {Math.round(policyBonuses.vipChanceBonus * 100)}%
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#D6C3A8] truncate mt-0.5">
+                  <p className="text-[11px] text-[#D6C3A8] truncate mt-0.5 hidden sm:block">
                     {activeRegime.passivePerk}
                     {ticketPreview.filteredSpecialNames.length > 0 && (
                       <span className="text-[#FBBF24] ml-2">
@@ -447,9 +447,9 @@ export function StoreConfigModal({
 
               <div className="flex items-center gap-2 shrink-0">
                 {world.regimeSwitchCooldown > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-mono-num text-[#FCD34D] px-2.5 py-1 rounded bg-[#2d1e0e] border border-[#b58942]">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-mono-num text-[#FCD34D] px-2 py-1 rounded bg-[#2d1e0e] border border-[#b58942]">
                     <Clock className="w-3.5 h-3.5" />
-                    更换冷却余 {world.regimeSwitchCooldown} 天
+                    冷却余 {world.regimeSwitchCooldown} 周
                   </span>
                 )}
                 <button
@@ -457,7 +457,7 @@ export function StoreConfigModal({
                     sound.playClick();
                     setShowRegimePicker((v) => !v);
                   }}
-                  className="game-btn-wood px-3.5 py-1.5 rounded-lg text-xs font-bold text-[#E8C97A] border-[#b6924d] cursor-pointer whitespace-nowrap"
+                  className="game-btn-wood px-3 sm:px-3.5 py-1.5 min-h-[36px] rounded-lg text-xs font-bold text-[#E8C97A] border-[#b6924d] cursor-pointer whitespace-nowrap"
                 >
                   {showRegimePicker ? '收起店面类型' : '切换店面类型'}
                 </button>
@@ -466,7 +466,7 @@ export function StoreConfigModal({
 
             {/* Expandable 5-Store-Type Selector Drawer */}
             {showRegimePicker && (
-              <div className="px-5 py-3 bg-[#170d09] border-b border-[#6b472b] shrink-0">
+              <div className="px-3 sm:px-5 py-2.5 sm:py-3 bg-[#170d09] border-b border-[#6b472b] shrink-0 max-h-[42dvh] overflow-y-auto touch-scroll">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                   {DINING_REGIMES.map((reg) => {
                     const unlocked = world.unlockedRegimeIds.includes(reg.id);
@@ -533,7 +533,7 @@ export function StoreConfigModal({
                           </p>
                           {reg.purchaseCost > 0 && !purchased && (
                             <div className="mt-1.5 text-[10px] font-mono-num text-[#F6DA8D]">
-                              装潢配置：¥{reg.purchaseCost.toLocaleString()} · 工期 {reg.setupDays} 天
+                              装潢配置：¥{reg.purchaseCost.toLocaleString()} · 工期 {reg.setupDays} 周
                             </div>
                           )}
                         </div>
@@ -545,19 +545,19 @@ export function StoreConfigModal({
                         ) : !unlocked ? (
                           <button
                             onClick={() => handleSwitchTab('TECH_TREE')}
-                            className="w-full py-1 rounded text-[11px] font-semibold bg-[#281810] text-[#C5AE92] border border-[#593b25] hover:text-[#FFF6E5] cursor-pointer"
+                            className="w-full py-1.5 rounded text-[11px] font-semibold bg-[#281810] text-[#C5AE92] border border-[#593b25] hover:text-[#FFF6E5] cursor-pointer"
                           >
                             需在天赋树解锁 →
                           </button>
                         ) : pendingBuild ? (
-                          <div className="w-full py-1 rounded text-center text-[11px] font-bold font-mono-num bg-[#172f2e] border border-[#38B2AC] text-[#81E6D9]">
-                            装潢施工中 · 余 {pendingBuild.daysRemaining} 天
+                          <div className="w-full py-1.5 rounded text-center text-[11px] font-bold font-mono-num bg-[#172f2e] border border-[#38B2AC] text-[#81E6D9]">
+                            装潢施工中 · 余 {pendingBuild.daysRemaining} 周
                           </div>
                         ) : !purchased ? (
                           <button
                             disabled={!canPurchase}
                             onClick={() => onPurchaseRegime(reg.id)}
-                            className={`w-full py-1 rounded text-[11px] font-bold font-mono-num ${
+                            className={`w-full py-1.5 rounded text-[11px] font-bold font-mono-num ${
                               canPurchase ? 'game-btn-gold cursor-pointer' : 'game-btn-disabled'
                             }`}
                           >
@@ -565,7 +565,7 @@ export function StoreConfigModal({
                               ? '仅开店前可购置'
                               : world.cash < reg.purchaseCost
                                 ? `资金不足（需 ¥${reg.purchaseCost}）`
-                                : `购置装潢 ¥${reg.purchaseCost}（${reg.setupDays}天）`}
+                                : `购置装潢 ¥${reg.purchaseCost}（${reg.setupDays}周）`}
                           </button>
                         ) : (
                           <button
@@ -574,15 +574,15 @@ export function StoreConfigModal({
                               onSwitchRegime(reg.id);
                               setShowRegimePicker(false);
                             }}
-                            className={`w-full py-1 rounded text-[11px] font-bold ${
+                            className={`w-full py-1.5 rounded text-[11px] font-bold ${
                               canSwitch ? 'game-btn-gold cursor-pointer' : 'game-btn-disabled'
                             }`}
                           >
                             {world.regimeSwitchCooldown > 0
-                              ? `冷却余 ${world.regimeSwitchCooldown} 天`
+                              ? `冷却余 ${world.regimeSwitchCooldown} 周`
                               : !isPrep
                                 ? '仅开店前可切换'
-                                : `切换 (冷却${REGIME_SWITCH_COOLDOWN_DAYS}天)`}
+                                : `切换 (冷却${REGIME_SWITCH_COOLDOWN_DAYS}周)`}
                           </button>
                         )}
                       </div>
@@ -593,19 +593,19 @@ export function StoreConfigModal({
             )}
 
             {/* 2. Active Menu & Strategy Card Slots Board */}
-            <div className="px-5 py-3.5 bg-[#1b100b] border-b border-[#593b25] shrink-0 space-y-2.5">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 bg-[#1b100b] border-b border-[#593b25] shrink-0 space-y-2 max-h-[34dvh] sm:max-h-none overflow-y-auto touch-scroll">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="text-xs font-bold text-[#E8C97A] flex items-center gap-2">
-                  <span>当前店面配置卡位（拖拽或点击下方卡片装备，点击卡位内卡片卸下）</span>
+                <div className="text-[11px] sm:text-xs font-bold text-[#E8C97A] flex items-center gap-2">
+                  <span>当前配置卡位（点击卡片装备或卸下）</span>
                 </div>
-                <div className="text-[11px] font-mono-num text-[#C5AE92] flex items-center gap-3">
+                <div className="text-[10px] sm:text-[11px] font-mono-num text-[#C5AE92] flex items-center gap-2.5 sm:gap-3">
                   <span>小费 +{Math.round(policyBonuses.tipBonus * 100)}%</span>
                   <span>采购省 -{Math.round(policyBonuses.costDiscount * 100)}%</span>
                   <span>移速 +{Math.round(policyBonuses.speedBonus * 100)}%</span>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 sm:gap-2.5">
                 {world.policySlots.map((slot) => {
                   const st = SLOT_STYLE[slot.slotType];
                   const card = slot.cardId ? cardById.get(slot.cardId) : null;
@@ -628,7 +628,7 @@ export function StoreConfigModal({
                       onClick={() => {
                         if (card && isPrep) onUnequipPolicySlot(slot.slotId);
                       }}
-                      className={`rounded-lg border-2 flex flex-col min-h-[116px] overflow-hidden transition-all ${
+                      className={`rounded-lg border-2 flex flex-col min-h-[92px] sm:min-h-[116px] overflow-hidden transition-all ${
                         card && isPrep ? 'cursor-pointer hover:-translate-y-0.5' : ''
                       } ${canAcceptDrag ? 'ring-2 ring-[#FDE047] scale-[1.02]' : ''}`}
                       style={{
@@ -728,9 +728,9 @@ export function StoreConfigModal({
             </div>
 
             {/* 3. Filterable Card Library */}
-            <div className="flex-1 min-h-0 flex flex-col p-5 pt-3.5 overflow-hidden">
-              <div className="flex items-center justify-between gap-2 mb-3 shrink-0 flex-wrap">
-                <div className="flex items-center gap-1.5">
+            <div className="flex-1 min-h-0 flex flex-col p-3 sm:p-5 pt-2.5 sm:pt-3.5 overflow-hidden">
+              <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3 shrink-0 flex-wrap">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-scroll max-w-full">
                   {(
                     [
                       { id: 'ALL', label: `全部牌库 (${libraryCards.length})` },
@@ -754,7 +754,7 @@ export function StoreConfigModal({
                         sound.playClick();
                         setCardFilter(f.id);
                       }}
-                      className={`px-3 py-1 rounded text-xs font-bold border cursor-pointer ${
+                      className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded text-[11px] sm:text-xs font-bold border cursor-pointer whitespace-nowrap shrink-0 ${
                         cardFilter === f.id
                           ? 'bg-[#3d2518] border-[#e8c97a] text-[#FFF6E5]'
                           : 'bg-[#21140e] border-[#593b25] text-[#C5AE92] hover:text-[#FFF6E5]'
@@ -766,14 +766,14 @@ export function StoreConfigModal({
                 </div>
                 <button
                   onClick={() => handleSwitchTab('TECH_TREE')}
-                  className="text-xs font-bold text-[#E8C97A] hover:underline cursor-pointer"
+                  className="text-xs font-bold text-[#E8C97A] hover:underline cursor-pointer hidden sm:inline"
                 >
                   前往门店发展树解锁更多新卡片 →
                 </button>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto pr-1">
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+              <div className="flex-1 min-h-0 overflow-y-auto touch-scroll pr-1">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2 sm:gap-3">
                   {filteredLibrary.map((card) => {
                     const equipped = Boolean(card.equippedSlotId);
                     const avail = isCardUnlockedAndAvailable(world, card.cardId);
@@ -872,11 +872,11 @@ export function StoreConfigModal({
         {tab === 'ZONES' && (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-gradient-to-b from-[#1e120c] to-[#140b07]">
             {/* Top Map Expansion Overview Ribbon */}
-            <div className="px-5 py-3 bg-[#24150e]/90 border-b border-[#593b25] shrink-0 space-y-2.5">
-              <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3 bg-[#24150e]/90 border-b border-[#593b25] shrink-0 space-y-2">
+              <div className="flex items-center justify-between gap-2.5 sm:gap-4 flex-wrap">
                 <div>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    <span className="font-display text-sm font-bold text-[#FFF6E5]">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-display text-xs sm:text-sm font-bold text-[#FFF6E5]">
                       当前前厅规模：Lv.{world.shopLevel} · {frontBounds.wingTitle}
                     </span>
                     <span className="font-mono-num text-[11px] px-2 py-0.5 rounded bg-[#140b07] border border-[#8c6843] text-[#E8C97A]">
@@ -889,8 +889,8 @@ export function StoreConfigModal({
                       已建成 {world.unlockedZones.length}/{BUFFET_ZONES_CONFIG.length} 特色分区
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#C5AE92] mt-1">
-                    {frontBounds.expansionNote}。在天赋树解锁店铺等级与分区蓝图后，需于每日「开店前准备」阶段出资并等待工期购置扩建区域位与特色分区，竣工后即可自由配置落位。
+                  <p className="text-[11px] text-[#C5AE92] mt-1 hidden sm:block">
+                    {frontBounds.expansionNote}。在天赋树解锁店铺等级与分区蓝图后，需于每周「开店前准备」阶段出资并等待工期购置扩建区域位与特色分区，竣工后即可自由配置落位。
                   </p>
                 </div>
                 <button
@@ -903,7 +903,7 @@ export function StoreConfigModal({
               </div>
 
               {/* 5-Level Expansion Track */}
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-5 gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
                 {[1, 2, 3, 4, 5].map((lv) => {
                   const spec = FRONT_HALL_EXPANSION_BY_LEVEL[lv];
                   const reached = world.shopLevel >= lv;
@@ -914,7 +914,7 @@ export function StoreConfigModal({
                   return (
                     <div
                       key={lv}
-                      className={`px-2.5 py-1.5 rounded-lg border text-left transition-colors ${
+                      className={`px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg border text-left transition-colors ${
                         isCurrent
                           ? 'bg-[#362014] border-[#E8C97A] text-[#FFF6E5]'
                           : reached
@@ -922,11 +922,11 @@ export function StoreConfigModal({
                             : 'bg-[#160d09]/80 border-[#3c2719] text-[#8E7761]'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-[11px] font-bold">
+                      <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-bold">
                         <span>Lv.{lv}</span>
-                        <span className="font-mono-num text-[10px]">可扩至 {padCountAtLv} 区</span>
+                        <span className="font-mono-num text-[9px] sm:text-[10px] hidden sm:inline">可扩至 {padCountAtLv} 区</span>
                       </div>
-                      <div className="text-[11px] font-semibold truncate mt-0.5">
+                      <div className="text-[10px] sm:text-[11px] font-semibold truncate mt-0.5">
                         {spec.wingTitle}
                       </div>
                     </div>
@@ -936,7 +936,7 @@ export function StoreConfigModal({
             </div>
 
             {/* Scrollable Body: Specialty Zones Construction + 10 Customizable Zone Pads */}
-            <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
+            <div className="flex-1 min-h-0 overflow-y-auto touch-scroll p-3 sm:p-5 space-y-4 sm:space-y-5">
               {/* Section A: 10 Specialty Buffet Zones (Blueprint -> Purchase & Build -> Ready) */}
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -999,7 +999,7 @@ export function StoreConfigModal({
                           </div>
                         ) : pendingZone ? (
                           <div className="text-[10px] font-bold font-mono-num text-[#81E6D9]">
-                            分区施工中 · 余 {pendingZone.daysRemaining} 天
+                            分区施工中 · 余 {pendingZone.daysRemaining} 周
                           </div>
                         ) : !blueprintUnlocked ? (
                           <button
@@ -1020,7 +1020,7 @@ export function StoreConfigModal({
                               ? `开店前可建 ¥${z.unlockCost}`
                               : world.cash < z.unlockCost
                                 ? `资金不足 ¥${z.unlockCost}`
-                                : `购置建设 ¥${z.unlockCost}（${z.buildDays}天）`}
+                                : `购置建设 ¥${z.unlockCost}（${z.buildDays}周）`}
                           </button>
                         )}
                       </div>
@@ -1096,7 +1096,7 @@ export function StoreConfigModal({
                             </span>
                           ) : pendingPad ? (
                             <span className="text-[10px] font-bold font-mono-num px-2 py-0.5 rounded bg-[#142c30] border border-[#38B2AC] text-[#81E6D9] whitespace-nowrap">
-                              施工余 {pendingPad.daysRemaining} 天
+                              施工余 {pendingPad.daysRemaining} 周
                             </span>
                           ) : levelUnlocked ? (
                             <span className="text-[10px] font-bold font-mono-num px-2 py-0.5 rounded bg-[#182438] border border-[#60A5FA]/70 text-[#93C5FD] whitespace-nowrap">
@@ -1177,7 +1177,7 @@ export function StoreConfigModal({
                           <div className="flex-1 flex flex-col justify-center py-4 text-center text-xs text-[#81E6D9] border-t border-[#295358] space-y-1">
                             <div className="font-bold inline-flex items-center justify-center gap-1.5">
                               <Clock className="w-3.5 h-3.5" />
-                              区域扩建施工中（预计余 {pendingPad.daysRemaining} 天）
+                              区域扩建施工中（预计余 {pendingPad.daysRemaining} 周）
                             </div>
                             <p className="text-[11px] text-[#A8C9CE]">
                               竣工后将自动开放档口水电冷链位，可自由配置任意已建成特色分区。
@@ -1196,17 +1196,17 @@ export function StoreConfigModal({
                               }`}
                             >
                               {!isPrep
-                                ? `仅开店前可购置（¥${pad.purchaseCost} · ${pad.buildDays}天）`
+                                ? `仅开店前可购置（¥${pad.purchaseCost} · ${pad.buildDays}周）`
                                 : world.cash < pad.purchaseCost
                                   ? `资金不足（需 ¥${pad.purchaseCost}）`
-                                  : `购置扩建区域位 · ¥${pad.purchaseCost}（${pad.buildDays}天）`}
+                                  : `购置扩建区域位 · ¥${pad.purchaseCost}（${pad.buildDays}周）`}
                             </button>
                           </div>
                         ) : (
                           <div className="flex-1 flex flex-col justify-center py-4 text-center text-xs text-[#9c8269] border-t border-[#332116]">
                             <p>
                               将门店升级至 <strong className="text-[#E8C97A]">Lv.{pad.minShopLevel}</strong>{' '}
-                              后，即可解锁此区域位的购置扩建资格（¥{pad.purchaseCost} · {pad.buildDays}天）。
+                              后，即可解锁此区域位的购置扩建资格（¥{pad.purchaseCost} · {pad.buildDays}周）。
                             </p>
                           </div>
                         )}
@@ -1225,9 +1225,9 @@ export function StoreConfigModal({
         {tab === 'TECH_TREE' && (
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-gradient-to-b from-[#1c100b] to-[#120a07]">
             {/* Player Level, Revenue-to-XP Bar & Upgrade Points Banner */}
-            <div className="px-5 py-2.5 bg-[#23140d] border-b border-[#6b472b] flex flex-wrap items-center justify-between gap-4 shrink-0">
-              <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="w-9 h-9 rounded-full border border-[#e8c97a] bg-[#311d11] flex items-center justify-center text-[#F6DA8D] shrink-0">
+            <div className="px-3 sm:px-5 py-2 sm:py-2.5 bg-[#23140d] border-b border-[#6b472b] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 shrink-0">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-[#e8c97a] bg-[#311d11] hidden sm:flex items-center justify-center text-[#F6DA8D] shrink-0">
                   <Award className="w-4 h-4" />
                 </div>
                 <div className="min-w-0 flex-1 max-w-[440px]">
@@ -1245,18 +1245,18 @@ export function StoreConfigModal({
                       style={{ width: `${xpPercent}%` }}
                     />
                   </div>
-                  <div className="mt-0.5 text-[10px] text-[#B59876]">
+                  <div className="mt-0.5 text-[10px] text-[#B59876] hidden sm:block">
                     累计创收 ¥{Math.round(world.totalCashEarned).toLocaleString()} · 每赚取 ¥1 获得 1 经验，升级即获天赋升级点
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-4 shrink-0">
+              <div className="flex items-center gap-3 sm:gap-4 shrink-0">
                 <div className="text-right">
-                  <div className="text-[10px] text-[#C5AE92]">当前可用升级点</div>
+                  <div className="text-[10px] text-[#C5AE92]">可用升级点</div>
                   <div className="flex items-baseline justify-end gap-1">
                     <span
-                      className={`font-mono-num text-2xl font-bold leading-none ${
+                      className={`font-mono-num text-xl sm:text-2xl font-bold leading-none ${
                         world.upgradePoints > 0 ? 'text-[#FDE047]' : 'text-[#9E856B]'
                       }`}
                     >
@@ -1265,8 +1265,8 @@ export function StoreConfigModal({
                     <span className="text-xs font-bold text-[#E8C97A]">点</span>
                   </div>
                 </div>
-                <div className="h-7 w-px bg-[#5a3b25]" aria-hidden="true" />
-                <div className="text-[11px] text-[#C5AE92] leading-snug">
+                <div className="h-7 w-px bg-[#5a3b25] hidden md:block" aria-hidden="true" />
+                <div className="text-[11px] text-[#C5AE92] leading-snug hidden md:block">
                   <div>常规升级 +1 点 · 逢 5 级 +2 点</div>
                   <div className="text-[#F6DA8D]">需同时投入升级点与研发资金并等待工期（开店前启动）</div>
                 </div>
@@ -1274,7 +1274,7 @@ export function StoreConfigModal({
             </div>
 
             {/* Scrollable Horizontal Tree Canvas */}
-            <div className="flex-1 min-h-0 overflow-x-auto overflow-y-auto p-5">
+            <div className="flex-1 min-h-0 overflow-x-auto overflow-y-auto touch-scroll p-3 sm:p-5">
               <div
                 className="relative"
                 style={{
@@ -1395,7 +1395,7 @@ export function StoreConfigModal({
                           <span className="text-[#6EE7B7] font-bold">已解锁</span>
                         ) : st.status === 'RESEARCHING' ? (
                           <span className="text-[#81E6D9] font-bold">
-                            筹建中 · 余{st.daysRemaining}天
+                            筹建中 · 余{st.daysRemaining}周
                           </span>
                         ) : node.pointCost === 0 && node.cost === 0 ? (
                           <span className="text-[#6EE7B7]">初始天赋</span>
@@ -1410,7 +1410,7 @@ export function StoreConfigModal({
                             >
                               {node.pointCost}点 + ¥{node.cost}
                             </span>
-                            <span className="text-[#C5AE92]">{node.researchDays}天</span>
+                            <span className="text-[#C5AE92]">{node.researchDays}周</span>
                           </>
                         )}
                       </div>
@@ -1421,9 +1421,9 @@ export function StoreConfigModal({
             </div>
 
             {/* Selected Tech Node Bottom Action Bar */}
-            <div className="px-5 py-3.5 bg-[#24150e] border-t-2 border-[#8c6239] flex flex-wrap items-center justify-between gap-4 shrink-0">
+            <div className="px-3 sm:px-5 py-2.5 sm:py-3.5 bg-[#24150e] border-t-2 border-[#8c6239] flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 shrink-0">
               <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center gap-2.5 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span
                     className="px-2 py-0.5 rounded text-[10px] font-bold"
                     style={{
@@ -1434,14 +1434,14 @@ export function StoreConfigModal({
                   >
                     {selectedTechNode.isKeystone ? '门店档次节点' : `阶段 ${selectedTechNode.stage}`}
                   </span>
-                  <h4 className="font-display text-base font-bold text-[#FFF6E5]">
+                  <h4 className="font-display text-sm sm:text-base font-bold text-[#FFF6E5]">
                     {selectedTechNode.title}
                   </h4>
-                  <span className="text-xs font-mono-num text-[#F6DA8D]">
-                    消耗 {selectedTechNode.pointCost} 升级点 + ¥{selectedTechNode.cost.toLocaleString()} · 工期 {selectedTechNode.researchDays} 天
+                  <span className="text-[11px] sm:text-xs font-mono-num text-[#F6DA8D]">
+                    消耗 {selectedTechNode.pointCost} 升级点 + ¥{selectedTechNode.cost.toLocaleString()} · 工期 {selectedTechNode.researchDays} 周
                   </span>
                 </div>
-                <p className="text-xs text-[#DFCDB6]">{selectedTechNode.detail}</p>
+                <p className="text-[11px] sm:text-xs text-[#DFCDB6]">{selectedTechNode.detail}</p>
                 {selectedTechStatus.reason && (
                   <p className="text-[11px] text-[#FCA5A5]">{selectedTechStatus.reason}</p>
                 )}
@@ -1456,7 +1456,7 @@ export function StoreConfigModal({
                 ) : selectedTechStatus.status === 'RESEARCHING' ? (
                   <span className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold text-[#81E6D9] bg-[#172f2e] border border-[#38B2AC]">
                     <Clock className="w-4 h-4" />
-                    筹建研发中（余 {selectedTechStatus.daysRemaining} 天）
+                    筹建研发中（余 {selectedTechStatus.daysRemaining} 周）
                   </span>
                 ) : (
                   (() => {
@@ -1468,7 +1468,7 @@ export function StoreConfigModal({
                       <button
                         disabled={!canResearch}
                         onClick={() => onStartTechResearch(selectedTechNode.id)}
-                        className={`px-5 py-2.5 rounded-lg text-xs font-bold font-mono-num whitespace-nowrap ${
+                        className={`px-4 sm:px-5 py-2 sm:py-2.5 min-h-[40px] rounded-lg text-xs font-bold font-mono-num whitespace-nowrap ${
                           canResearch ? 'game-btn-gold cursor-pointer' : 'game-btn-disabled'
                         }`}
                       >
@@ -1480,7 +1480,7 @@ export function StoreConfigModal({
                               ? `升级点不足（需 ${selectedTechNode.pointCost} 点，当前 ${world.upgradePoints} 点）`
                               : !hasCash
                                 ? `资金不足（需 ¥${selectedTechNode.cost.toLocaleString()}）`
-                                : `消耗 ${selectedTechNode.pointCost} 点 + ¥${selectedTechNode.cost.toLocaleString()} · 启动筹建（${selectedTechNode.researchDays}天）`}
+                                : `消耗 ${selectedTechNode.pointCost} 点 + ¥${selectedTechNode.cost.toLocaleString()} · 启动筹建（${selectedTechNode.researchDays}周）`}
                       </button>
                     );
                   })()
@@ -1494,8 +1494,8 @@ export function StoreConfigModal({
             TAB 3: TEAM ROSTER & TALENT MARKET
             ====================================================== */}
         {tab === 'STAFF' && (
-          <div className="flex-1 min-h-0 overflow-y-auto p-5 bg-gradient-to-b from-[#1e120c] to-[#140b07]">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="flex-1 min-h-0 overflow-y-auto touch-scroll p-3 sm:p-5 bg-gradient-to-b from-[#1e120c] to-[#140b07]">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
               {/* Left 7 cols: Current Team */}
               <div className="lg:col-span-7 space-y-4">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1505,7 +1505,7 @@ export function StoreConfigModal({
                       {specialStaff.length} · 兼职 {partTimeStaff.length}）
                     </h3>
                     <p className="text-[11px] text-[#C5AE92]">
-                      解锁「门店发展树」更高档次节点可扩充常规编制；雇佣「库存采购员」可在每日闭店后自动补单冷链食材
+                      解锁「门店发展树」更高档次节点可扩充常规编制；雇佣「库存采购员」可在每周闭店后自动补单冷链食材
                     </p>
                   </div>
                   <button
@@ -1560,13 +1560,13 @@ export function StoreConfigModal({
                                 {s.isSpecial
                                   ? '特聘伙伴'
                                   : s.isPartTime
-                                    ? `兼职余${s.remainingDays}天`
+                                    ? `兼职余${s.remainingDays}周`
                                     : `${s.tier}星 ${meta.title}`}
                               </span>
                             </div>
                             <div className="text-[11px] text-[#DFCDB6]">{s.bonusDetail}</div>
                             <div className="text-[10px] font-mono-num text-[#B59876]">
-                              日薪 ¥{s.dailyWage} · 疲劳 {Math.round(s.fatigue)}% · 士气{' '}
+                              周薪 ¥{s.dailyWage} · 疲劳 {Math.round(s.fatigue)}% · 士气{' '}
                               {Math.round(s.morale)}
                             </div>
                           </div>
@@ -1576,7 +1576,7 @@ export function StoreConfigModal({
                               <button
                                 disabled={!canPromote}
                                 onClick={() => onPromote(s.id)}
-                                className={`flex-1 py-1.5 rounded text-[11px] font-bold inline-flex items-center justify-center gap-1 ${
+                                className={`flex-1 py-1.5 min-h-[34px] rounded text-[11px] font-bold inline-flex items-center justify-center gap-1 ${
                                   canPromote ? 'game-btn-gold cursor-pointer' : 'game-btn-disabled'
                                 }`}
                               >
@@ -1590,7 +1590,7 @@ export function StoreConfigModal({
                               {hasPendingFire ? (
                                 <button
                                   onClick={() => onCancelFire(s.id)}
-                                  className="px-2.5 py-1.5 rounded text-[11px] font-bold game-btn-wood text-[#FCD34D] cursor-pointer"
+                                  className="px-2.5 py-1.5 min-h-[34px] rounded text-[11px] font-bold game-btn-wood text-[#FCD34D] cursor-pointer"
                                 >
                                   撤销离职
                                 </button>
@@ -1598,8 +1598,8 @@ export function StoreConfigModal({
                                 <button
                                   disabled={!isPrep}
                                   onClick={() => onFire(s.id)}
-                                  className="px-2.5 py-1.5 rounded text-[11px] game-btn-wood text-[#FCA5A5] cursor-pointer disabled:opacity-40"
-                                  title="安排明日离职"
+                                  className="px-2.5 py-1.5 min-h-[34px] rounded text-[11px] game-btn-wood text-[#FCA5A5] cursor-pointer disabled:opacity-40"
+                                  title="安排下周离职"
                                 >
                                   <UserMinus className="w-3.5 h-3.5" />
                                 </button>
@@ -1618,12 +1618,12 @@ export function StoreConfigModal({
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="font-display text-base font-bold text-[#E8C97A] flex items-center gap-1.5">
                     <Flame className="w-4 h-4" />
-                    常规招聘市场（明日报到）
+                    常规招聘市场（下周报到）
                   </h3>
                   <button
                     disabled={!isPrep || world.cash < 40}
                     onClick={onRefreshCandidates}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-xs font-bold ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-xs font-bold ${
                       isPrep && world.cash >= 40
                         ? 'game-btn-wood text-[#E8C97A] cursor-pointer'
                         : 'game-btn-disabled'
@@ -1657,7 +1657,7 @@ export function StoreConfigModal({
                           </div>
                           <div className="text-[11px] text-[#DFCDB6]">{c.bonusDetail}</div>
                           <div className="text-[10px] font-mono-num text-[#B59876]">
-                            签约 ¥{c.hireCost} · 日薪 ¥{c.dailyWage}/天
+                            签约 ¥{c.hireCost} · 周薪 ¥{c.dailyWage}/周
                           </div>
                         </div>
                         <button
