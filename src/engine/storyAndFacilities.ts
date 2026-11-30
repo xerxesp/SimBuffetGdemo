@@ -1411,6 +1411,15 @@ export function performFacilityAction(
     }
     case 'office':
       return checkOfficeAttendance(world);
+    case 'shower_room': {
+      world.staff.forEach((s) => {
+        s.fatigue = Math.max(0, s.fatigue - 18);
+        s.morale = Math.min(100, s.morale + 8);
+      });
+      sound.playSplash();
+      pushAlert(world, '员工淋浴间热水管路巡检完毕，全体员工解乏提神！', 'success');
+      return true;
+    }
   }
 }
 

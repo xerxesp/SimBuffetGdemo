@@ -17,11 +17,12 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { MANAGER_MOOD_META } from '../data/buildingConfig';
 import { getSeasonDef, getShopConfig } from '../data/gameConfig';
 import { getCharacterDef } from '../data/storyConfig';
 import { getHolidayDef, getWeatherDef } from '../data/tycoonSystemsConfig';
 import { getPlayerLevelTitle, getXpRequiredForNextLevel } from '../engine/playerProgression';
-import { calculateTicketPrice, formatClock } from '../engine/simulation';
+import { formatClock } from '../engine/simulation';
 import { GameWorld } from '../types/game';
 import { HudResourceSvgIcon, SeasonSvgIcon, WeatherSvgIcon } from './VintageIcons';
 
@@ -77,16 +78,13 @@ export function TopHud({
   const weatherDef = getWeatherDef(world.weather);
   const holidayDef = getHolidayDef(world.holiday);
   const charDef = getCharacterDef(world.characterId);
-  const ticketPrice = calculateTicketPrice(world);
   const xpRequired = getXpRequiredForNextLevel(world.playerLevel);
   const xpPercent = Math.min(100, Math.round((world.playerXp / Math.max(1, xpRequired)) * 100));
   const playerLevelTitle = getPlayerLevelTitle(world.playerLevel);
   const effectivePhase = world.phase === 'PAUSED' ? world.pausedFromPhase : world.phase;
   const clock = formatClock(world.dayTime, world.dayDuration, effectivePhase);
-
-  const lowWarehouseCount = world.buffetSlots.filter(
-    (s) => (world.warehouseStock[s.itemId] ?? 0) <= 6
-  ).length;
+  const moodKey = world.build?.managerMood ?? 'CALM';
+  const moodMeta = MANAGER_MOOD_META[moodKey];
 
   const phaseLabel =
     effectivePhase === 'PREP'
@@ -150,7 +148,7 @@ export function TopHud({
           <button
             type="button"
             onClick={onOpenTechTree}
-            title={`店长 Lv.${world.playerLevel} ${playerLevelTitle}（经验 ${world.playerXp}/${xpRequired}，赚取 ¥1 = +1 EXP）· 可用 ${world.upgradePoints} 升级点，点击前往天赋发展树`}
+            title={`老板 Lv.${world.playerLevel} ${playerLevelTitle}（经验 ${world.playerXp}/${xpRequired}）· 门店规模 ${world.shopLevel}级店，点击查看门店升级与扩建`}
             className="flex items-center gap-1 sm:gap-1.5 px-1 sm:px-1.5 h-8 sm:h-7 rounded-md hover:bg-[#332116] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <HudResourceSvgIcon kind="LEVEL" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
@@ -163,12 +161,8 @@ export function TopHud({
                 style={{ width: `${xpPercent}%` }}
               />
             </span>
-            <span
-              className={`font-mono-num text-[11px] font-bold ${
-                world.upgradePoints > 0 ? 'text-[#FDE047]' : 'text-[#B59876]'
-              }`}
-            >
-              {world.upgradePoints}点
+            <span className="text-[11px] font-bold text-[#E8C97A]">
+              {world.shopLevel}级店
             </span>
           </button>
 
@@ -190,75 +184,17 @@ export function TopHud({
             </span>
           </div>
 
+          <span className="h-3.5 w-px bg-[#6b4d31]/70 shrink-0" aria-hidden="true" />
+
+          {/* Manager Daily Mood (Influenced by Office Luxury Level) */}
           <div
             className="flex items-center gap-1 whitespace-nowrap shrink-0"
-            title="食安卫生（低于 35 触发食安突击整改）"
+            title={`店长今日心情：${moodMeta.label} — ${moodMeta.note}（升级豪华办公室可提高好心情概率）`}
           >
-            <HudResourceSvgIcon kind="HYGIENE" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="text-[11px] text-[#C5AE92] hidden sm:inline">卫生</span>
-            <span
-              className={`font-mono-num text-xs font-bold ${
-                world.hygiene >= 68
-                  ? 'text-[#7DD3FC]'
-                  : world.hygiene >= 38
-                    ? 'text-[#FBBF24]'
-                    : 'text-[#F87171]'
-              }`}
-            >
-              {Math.round(world.hygiene)}
+            <span className="text-[11px] text-[#C5AE92] hidden sm:inline">心情</span>
+            <span className="text-xs font-bold" style={{ color: moodMeta.color }}>
+              {moodMeta.label}
             </span>
-          </div>
-
-          <span className="h-3.5 w-px bg-[#6b4d31]/70 shrink-0 hidden md:inline-block" aria-hidden="true" />
-
-          <div
-            className="hidden md:flex items-center gap-1.5 whitespace-nowrap text-xs shrink-0"
-            title="可用消毒净餐具 / 待洗脏餐具"
-          >
-            <HudResourceSvgIcon kind="DISHES" className="w-4 h-4 shrink-0" />
-            <span className="font-mono-num text-[#EFE2D0]">
-              净{world.cleanDishes}/脏{world.dirtyDishes}
-            </span>
-          </div>
-
-          <div
-            className="hidden lg:flex items-center gap-1 whitespace-nowrap text-xs shrink-0"
-            title={`熟食热菜存量（冷链原料 ${world.rawIngredients}/${world.rawIngredientsMax}）`}
-          >
-            <HudResourceSvgIcon kind="COOKED" className="w-4 h-4 shrink-0" />
-            <span
-              className={`font-mono-num font-semibold ${
-                world.cookedStock <= 1 ? 'text-[#F87171]' : 'text-[#FDBA74]'
-              }`}
-            >
-              熟{world.cookedStock}/{world.cookedMaxStock}
-            </span>
-          </div>
-
-          {(lowWarehouseCount > 0 || world.pendingDeliveries.length > 0) && (
-            <div
-              className="hidden xl:flex items-center gap-1 whitespace-nowrap text-xs shrink-0"
-              title="后场冷库低库存菜品数 / 下周闭店在途冷链单数"
-            >
-              <HudResourceSvgIcon kind="DELIVERY" className="w-4 h-4 shrink-0" />
-              <span
-                className={`font-mono-num font-semibold ${
-                  lowWarehouseCount > 0 ? 'text-[#FCA5A5]' : 'text-[#7DD3FC]'
-                }`}
-              >
-                {lowWarehouseCount > 0
-                  ? `库缺${lowWarehouseCount}`
-                  : `在途${world.pendingDeliveries.length}`}
-              </span>
-            </div>
-          )}
-
-          <div
-            className="hidden 2xl:flex items-center gap-1 whitespace-nowrap text-xs text-[#C5AE92] shrink-0"
-            title="当前自助基础餐位费"
-          >
-            <span>餐位</span>
-            <span className="font-mono-num font-semibold text-[#FFF6E5]">¥{ticketPrice}</span>
           </div>
 
           <span className="h-3.5 w-px bg-[#6b4d31]/70 shrink-0" aria-hidden="true" />
@@ -680,11 +616,8 @@ export function TopHud({
             {world.phase === 'PAUSED' ? '(停)' : ''}
           </span>
           <span className="text-[#7c5c38] md:hidden">·</span>
-          <span className="font-mono-num text-[#DFCDB6] md:hidden shrink-0">
-            净{world.cleanDishes}/脏{world.dirtyDishes}
-          </span>
-          <span className="font-mono-num text-[#FDBA74] md:hidden shrink-0">
-            熟{world.cookedStock}
+          <span className="font-bold md:hidden shrink-0" style={{ color: moodMeta.color }}>
+            {moodMeta.label}
           </span>
         </div>
       </div>

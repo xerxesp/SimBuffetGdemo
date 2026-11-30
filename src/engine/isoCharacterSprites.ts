@@ -367,6 +367,10 @@ export function resolveCharacterSpriteKey(params: {
       return 'SERVER';
     case 'SUSHI_CHEF':
       return 'SUSHI_CHEF';
+    case 'TEPPAN_CHEF':
+      return 'CHEF';
+    case 'DESSERT_BARISTA':
+      return 'HOST';
     case 'TECHNICIAN':
       return 'TECHNICIAN';
     case 'CLERK':

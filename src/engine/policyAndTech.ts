@@ -10,9 +10,9 @@ import {
   STAFF_ROLE_META,
   TABLE_UNLOCK_ORDER,
 } from '../data/gameConfig';
+import { getBackstageCorridorMaxX } from '../data/buildingConfig';
 import {
   BACKSTAGE_CORRIDOR,
-  BACKSTAGE_EXIT_DOOR,
   BACKSTAGE_ROOMS,
   DINING_REGIMES,
   findNearestFrontBackArchway,
@@ -32,6 +32,7 @@ import {
   getSpecialStaffDef,
 } from '../data/storyConfig';
 import {
+  BackstageRoomSlot,
   CharacterId,
   FacilitySceneId,
   GameWorld,
@@ -43,6 +44,12 @@ import {
   SpecialStaffId,
   StoryModalEvent,
 } from '../types/game';
+import {
+  backstageRoomKindToSceneId,
+  getBackstageSlotSpecialNpcId,
+  getBuiltBackstageSlotAt,
+  getBuiltBackstageSlotByScene,
+} from './buildingSystem';
 import { sound } from '../utils/sound';
 import {
   autoPlaceNewlyUnlockedZone,
@@ -987,10 +994,43 @@ export function getRegimeSummaryCounts() {
 // 3. PLAYABLE WALKABLE 7-ROOM BACKSTAGE ENGINE
 // ==========================================
 
+export function getBackstagePlayerSlot(world: GameWorld): BackstageRoomSlot | null {
+  if (!world.build || world.build.backstageSlots.length === 0) return null;
+  const { x, y } = world.backstagePlayer;
+  const direct = getBuiltBackstageSlotAt(world, x, y);
+  if (direct) return direct;
+  if (y > 602) {
+    for (const arch of FRONT_BACK_ARCHWAYS) {
+      if (Math.abs(x - arch.x) <= arch.halfWidth + 14) {
+        return getBuiltBackstageSlotAt(world, arch.x, 560);
+      }
+    }
+  }
+  return null;
+}
+
 export function enterBackstageScene(world: GameWorld, targetRoom?: FacilitySceneId) {
   world.activeScene = 'BACKSTAGE';
   world.player.taskQueue = [];
-  if (targetRoom) {
+  if (targetRoom && world.build && world.build.backstageSlots.length > 0) {
+    const slot = getBuiltBackstageSlotByScene(world, targetRoom);
+    if (slot) {
+      const isTop = slot.y < BACKSTAGE_CORRIDOR.y;
+      world.backstagePlayer = {
+        x: slot.x + slot.w * 0.5,
+        y: isTop ? slot.y + slot.h - 36 : slot.y + 44,
+        targetX: null,
+        targetY: null,
+        walkCycle: 0,
+        facing: isTop ? -1 : 1,
+        pendingInteractScene: null,
+        pendingInteractType: null,
+      };
+      sound.playTabSwitch();
+      return;
+    }
+  }
+  if (targetRoom && (!world.build || world.build.backstageSlots.length === 0)) {
     const rect = getBackstageRoomRect(targetRoom);
     const isTop = rect.y < BACKSTAGE_CORRIDOR.y;
     world.backstagePlayer = {
@@ -1005,7 +1045,7 @@ export function enterBackstageScene(world: GameWorld, targetRoom?: FacilityScene
     };
   } else {
     world.backstagePlayer = {
-      x: 108,
+      x: 480,
       y: BACKSTAGE_CORRIDOR.centerY,
       targetX: null,
       targetY: null,
@@ -1034,13 +1074,17 @@ export function exitBackstageToDiningHall(world: GameWorld, archwayX?: number) {
 }
 
 export function getBackstagePlayerRoom(world: GameWorld): FacilitySceneId | null {
+  if (world.build && world.build.backstageSlots.length > 0) {
+    const slot = getBackstagePlayerSlot(world);
+    if (!slot || !slot.roomKind) return null;
+    return backstageRoomKindToSceneId(slot.roomKind);
+  }
   const { x, y } = world.backstagePlayer;
   for (const r of BACKSTAGE_ROOMS) {
     if (x >= r.x + 4 && x <= r.x + r.w - 4 && y >= r.y + 4 && y <= r.y + r.h - 4) {
       return r.id;
     }
   }
-  // Treat the 3 south archway passages (y in 612..662) as extensions of their connected bottom room
   if (y > 610) {
     for (const arch of FRONT_BACK_ARCHWAYS) {
       if (Math.abs(x - arch.x) <= arch.halfWidth + 14) {
@@ -1051,24 +1095,64 @@ export function getBackstagePlayerRoom(world: GameWorld): FacilitySceneId | null
   return null;
 }
 
-function isWalkableBackstagePoint(x: number, y: number): boolean {
+export function walkBackstagePlayerToSlot(world: GameWorld, slotId: string) {
+  if (!world.build) return;
+  const slot = world.build.backstageSlots.find(
+    (s) => s.slotId === slotId && s.minShopLevel <= world.shopLevel && s.roomKind !== null
+  );
+  if (!slot || !slot.roomKind) return;
+  const bp = world.backstagePlayer;
+  bp.pendingFrontHallTarget = null;
+  bp.targetX = slot.x + slot.w * 0.5;
+  bp.targetY = slot.y + slot.h * 0.54;
+  bp.pendingInteractScene = backstageRoomKindToSceneId(slot.roomKind);
+  bp.pendingInteractType = null;
+  sound.playClick();
+}
+
+function isWalkableBackstagePoint(world: GameWorld, x: number, y: number): boolean {
+  const corridorMaxX = getBackstageCorridorMaxX(world.shopLevel);
   // 1. Central corridor
   if (
     x >= BACKSTAGE_CORRIDOR.x + 12 &&
-    x <= BACKSTAGE_CORRIDOR.x + BACKSTAGE_CORRIDOR.w - 12 &&
+    x <= corridorMaxX - 12 &&
     y >= BACKSTAGE_CORRIDOR.y + 12 &&
     y <= BACKSTAGE_CORRIDOR.y + BACKSTAGE_CORRIDOR.h - 12
   ) {
     return true;
   }
 
-  // 2. Inside any of the 7 rooms or their corridor doorway passages
+  // 2. Modular built backstage slots + doorways
+  if (world.build && world.build.backstageSlots.length > 0) {
+    for (const slot of world.build.backstageSlots) {
+      if (slot.minShopLevel > world.shopLevel || !slot.roomKind) continue;
+      const insideRoom =
+        x >= slot.x + 14 && x <= slot.x + slot.w - 14 && y >= slot.y + 20 && y <= slot.y + slot.h - 10;
+      if (insideRoom) return true;
+
+      const doorX = slot.x + slot.w * 0.5;
+      const isTop = slot.y < BACKSTAGE_CORRIDOR.y;
+      const inDoorX = Math.abs(x - doorX) <= 30;
+      const inDoorY = isTop
+        ? y >= slot.y + slot.h - 24 && y <= BACKSTAGE_CORRIDOR.y + 24
+        : y >= BACKSTAGE_CORRIDOR.y + BACKSTAGE_CORRIDOR.h - 24 && y <= slot.y + 34;
+      if (inDoorX && inDoorY) return true;
+    }
+    // Keep all 3 south archway bridges cleanly passable between Central Corridor & Front Hall
+    for (const arch of FRONT_BACK_ARCHWAYS) {
+      if (Math.abs(x - arch.x) <= arch.halfWidth + 4 && y >= BACKSTAGE_CORRIDOR.y + BACKSTAGE_CORRIDOR.h - 18 && y <= 656) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Legacy 7 rooms fallback
   for (const r of BACKSTAGE_ROOMS) {
     const insideRoom =
       x >= r.x + 16 && x <= r.x + r.w - 16 && y >= r.y + 24 && y <= r.y + r.h - 10;
     if (insideRoom) return true;
 
-    // Doorway bridge connecting room and corridor
     const isTop = r.y < BACKSTAGE_CORRIDOR.y;
     const inDoorX = Math.abs(x - r.doorX) <= 28;
     const inDoorY = isTop
@@ -1077,7 +1161,6 @@ function isWalkableBackstagePoint(x: number, y: number): boolean {
     if (inDoorX && inDoorY) return true;
   }
 
-  // 3. South Archway Passages leading straight into Front Hall (y = 596..656)
   for (const arch of FRONT_BACK_ARCHWAYS) {
     if (Math.abs(x - arch.x) <= arch.halfWidth + 4 && y >= 596 && y <= 656) {
       return true;
@@ -1109,19 +1192,18 @@ export function moveBackstagePlayerByKeys(
   const nx = bp.x + stepX;
   const ny = bp.y + stepY;
 
-  if (isWalkableBackstagePoint(nx, ny)) {
+  if (isWalkableBackstagePoint(world, nx, ny)) {
     bp.x = nx;
     bp.y = ny;
-  } else if (isWalkableBackstagePoint(nx, bp.y)) {
+  } else if (isWalkableBackstagePoint(world, nx, bp.y)) {
     bp.x = nx;
-  } else if (isWalkableBackstagePoint(bp.x, ny)) {
+  } else if (isWalkableBackstagePoint(world, bp.x, ny)) {
     bp.y = ny;
   } else if (dy > 0 && bp.y >= 588) {
-    // Gentle isometric funnel toward nearest south archway when pressing South
     const arch = findNearestFrontBackArchway(bp.x);
     if (Math.abs(bp.x - arch.x) <= 56) {
       const pull = Math.sign(arch.x - bp.x) * Math.min(Math.abs(arch.x - bp.x), speed * dt * 0.85);
-      if (isWalkableBackstagePoint(bp.x + pull, bp.y)) {
+      if (isWalkableBackstagePoint(world, bp.x + pull, bp.y)) {
         bp.x += pull;
       }
     }
@@ -1130,7 +1212,6 @@ export function moveBackstagePlayerByKeys(
   if (dx !== 0 || dy !== 0) bp.facing = Math.atan2(dy, dx);
   bp.walkCycle += dt * 11;
 
-  // Walking straight SOUTH through any of the 3 connecting archways seamlessly steps into Front Hall!
   if (bp.y >= 644 && dy > 0) {
     const arch = findNearestFrontBackArchway(bp.x);
     if (Math.abs(bp.x - arch.x) <= arch.halfWidth + 12) {
@@ -1142,15 +1223,6 @@ export function moveBackstagePlayerByKeys(
       world.player.activeTaskLabel = '手动巡场中 · 按空格交互';
       return;
     }
-  }
-
-  // Walking straight into the left Exit Door also returns to Dining Hall
-  if (
-    bp.x <= BACKSTAGE_EXIT_DOOR.x + 12 &&
-    Math.abs(bp.y - BACKSTAGE_EXIT_DOOR.y) <= 24 &&
-    dx < 0
-  ) {
-    exitBackstageToDiningHall(world);
   }
 }
 
@@ -1172,30 +1244,60 @@ export function walkBackstagePlayerToFrontHall(
 export function handleBackstageCanvasClick(world: GameWorld, x: number, y: number) {
   const bp = world.backstagePlayer;
   bp.pendingFrontHallTarget = null;
+  const corridorMaxX = getBackstageCorridorMaxX(world.shopLevel);
 
-  // 1. Clicked Exit Door -> walk to exit & return to Dining Hall
-  if (
-    Math.abs(x - BACKSTAGE_EXIT_DOOR.x) <= 32 &&
-    Math.abs(y - BACKSTAGE_EXIT_DOOR.y) <= 40
-  ) {
-    bp.targetX = BACKSTAGE_EXIT_DOOR.x + 10;
-    bp.targetY = BACKSTAGE_EXIT_DOOR.y;
-    bp.pendingInteractScene = null;
-    bp.pendingInteractType = 'EXIT';
-    sound.playClick();
-    return;
-  }
-
-  // 1B. Clicked directly on one of the 3 South Connecting Archways -> walk out into Front Hall
-  if (y >= 612 && y <= 666) {
+  // 1. Clicked on one of the 3 South Connecting Archways (or their bridge passages) -> walk out into Front Hall
+  if (y >= 360 && y <= 666) {
     const arch = findNearestFrontBackArchway(x);
-    if (Math.abs(x - arch.x) <= arch.halfWidth + 24) {
-      walkBackstagePlayerToFrontHall(world, arch.x, 128);
+    if (Math.abs(x - arch.x) <= arch.halfWidth + 10) {
+      if (y >= 585) {
+        walkBackstagePlayerToFrontHall(world, arch.x, 128);
+      } else {
+        bp.targetX = arch.x;
+        bp.targetY = Math.max(366, Math.min(620, y));
+        bp.pendingInteractScene = null;
+        bp.pendingInteractType = null;
+        sound.playClick();
+      }
       return;
     }
   }
 
-  // 2. Clicked inside any of the 7 rooms
+  // 2. Modular backstage: ONLY walk into actually BUILT rooms
+  if (world.build && world.build.backstageSlots.length > 0) {
+    const builtSlot = getBuiltBackstageSlotAt(world, x, y);
+    if (builtSlot && builtSlot.roomKind) {
+      const clampedX = Math.max(builtSlot.x + 20, Math.min(builtSlot.x + builtSlot.w - 20, x));
+      const clampedY = Math.max(builtSlot.y + 34, Math.min(builtSlot.y + builtSlot.h - 18, y));
+      bp.targetX = clampedX;
+      bp.targetY = clampedY;
+      bp.pendingInteractScene = backstageRoomKindToSceneId(builtSlot.roomKind);
+      const npcId = getBackstageSlotSpecialNpcId(builtSlot.roomKind);
+      const npcX = builtSlot.x + builtSlot.w * 0.72;
+      const npcY = builtSlot.y + builtSlot.h * 0.62;
+      if (npcId && Math.hypot(x - npcX, y - npcY) <= 34) {
+        bp.targetX = Math.max(builtSlot.x + 24, npcX - 24);
+        bp.targetY = npcY + 10;
+        bp.pendingInteractType = 'NPC';
+      } else {
+        bp.pendingInteractType = null;
+      }
+      sound.playClick();
+      return;
+    }
+
+    // Clicking corridor or north wing walks cleanly along the central corridor (never teleports!)
+    if (y >= 0 && y <= 366 && x >= 0 && x <= corridorMaxX + 20) {
+      bp.targetX = Math.max(BACKSTAGE_CORRIDOR.x + 18, Math.min(corridorMaxX - 18, x));
+      bp.targetY = BACKSTAGE_CORRIDOR.centerY;
+      bp.pendingInteractScene = null;
+      bp.pendingInteractType = null;
+      sound.playClick();
+    }
+    return;
+  }
+
+  // Legacy 7-room click handling
   for (const r of BACKSTAGE_ROOMS) {
     if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) {
       const clampedX = Math.max(r.x + 22, Math.min(r.x + r.w - 22, x));
@@ -1204,7 +1306,6 @@ export function handleBackstageCanvasClick(world: GameWorld, x: number, y: numbe
       bp.targetY = clampedY;
       bp.pendingInteractScene = r.id;
 
-      // Did player click directly on the Special Staff NPC in that room?
       if (r.sideStoryStaffId && Math.hypot(x - r.npcX, y - r.npcY) <= 32) {
         bp.targetX = Math.max(r.x + 24, r.npcX - 24);
         bp.targetY = r.npcY + 12;
@@ -1217,7 +1318,6 @@ export function handleBackstageCanvasClick(world: GameWorld, x: number, y: numbe
     }
   }
 
-  // 3. Clicked corridor (with generous vertical margin around partition walls)
   if (
     x >= BACKSTAGE_CORRIDOR.x - 10 &&
     x <= BACKSTAGE_CORRIDOR.x + BACKSTAGE_CORRIDOR.w + 10 &&
@@ -1234,24 +1334,6 @@ export function handleBackstageCanvasClick(world: GameWorld, x: number, y: numbe
     sound.playClick();
     return;
   }
-
-  // 4. Fallback: clicked thin border/wall gap inside backstage -> walk to nearest room interior
-  let nearestRoom = BACKSTAGE_ROOMS[0];
-  let bestDist = Infinity;
-  for (const r of BACKSTAGE_ROOMS) {
-    const cx = r.x + r.w * 0.5;
-    const cy = r.y + r.h * 0.5;
-    const d = Math.hypot(x - cx, y - cy);
-    if (d < bestDist) {
-      bestDist = d;
-      nearestRoom = r;
-    }
-  }
-  bp.targetX = Math.max(nearestRoom.x + 22, Math.min(nearestRoom.x + nearestRoom.w - 22, x));
-  bp.targetY = Math.max(nearestRoom.y + 38, Math.min(nearestRoom.y + nearestRoom.h - 18, y));
-  bp.pendingInteractScene = nearestRoom.id;
-  bp.pendingInteractType = null;
-  sound.playClick();
 }
 
 export function tickBackstagePlayer(
@@ -1261,52 +1343,84 @@ export function tickBackstagePlayer(
   const bp = world.backstagePlayer;
   if (bp.targetX === null || bp.targetY === null) return null;
 
-  const curRoomId = getBackstagePlayerRoom(world);
-  let targetRoomId: FacilitySceneId | null = null;
-  for (const r of BACKSTAGE_ROOMS) {
-    if (
-      bp.targetX >= r.x &&
-      bp.targetX <= r.x + r.w &&
-      bp.targetY >= r.y &&
-      bp.targetY <= r.y + r.h
-    ) {
-      targetRoomId = r.id;
-      break;
-    }
-  }
-  if (!targetRoomId && bp.targetY > 610) {
-    const arch = findNearestFrontBackArchway(bp.targetX);
-    targetRoomId = arch.roomId;
-  }
-
-  // Doorway-aware steering: exit current room via its door -> corridor -> enter target room via its door
   let steerX = bp.targetX;
   let steerY = bp.targetY;
 
-  if (curRoomId && curRoomId !== targetRoomId) {
-    const curRoom = getBackstageRoomRect(curRoomId);
-    if (Math.abs(bp.x - curRoom.doorX) > 10) {
-      steerX = curRoom.doorX;
-      steerY = curRoom.y < BACKSTAGE_CORRIDOR.y ? curRoom.y + curRoom.h - 24 : curRoom.y + 34;
-    } else {
-      steerX = curRoom.doorX;
-      steerY = BACKSTAGE_CORRIDOR.centerY;
+  if (world.build && world.build.backstageSlots.length > 0) {
+    const curSlot = getBackstagePlayerSlot(world);
+    const destSlot = getBuiltBackstageSlotAt(world, bp.targetX, bp.targetY);
+
+    if (curSlot && (!destSlot || curSlot.slotId !== destSlot.slotId)) {
+      const curDoorX = curSlot.x + curSlot.w * 0.5;
+      if (Math.abs(bp.x - curDoorX) > 12) {
+        steerX = curDoorX;
+        steerY =
+          curSlot.y < BACKSTAGE_CORRIDOR.y
+            ? curSlot.y + curSlot.h - 24
+            : curSlot.y + 34;
+      } else {
+        steerX = curDoorX;
+        steerY = BACKSTAGE_CORRIDOR.centerY;
+      }
+    } else if (!curSlot && destSlot) {
+      const destDoorX = destSlot.x + destSlot.w * 0.5;
+      if (Math.abs(bp.x - destDoorX) > 12) {
+        steerX = destDoorX;
+        steerY = BACKSTAGE_CORRIDOR.centerY;
+      } else {
+        steerX = destDoorX;
+        steerY = Math.min(bp.targetY, destSlot.y + destSlot.h - 18);
+      }
+    } else if (!destSlot && bp.targetY > 610 && bp.y < 606) {
+      const arch = findNearestFrontBackArchway(bp.targetX);
+      if (Math.abs(bp.x - arch.x) > 12) {
+        steerX = arch.x;
+        steerY = BACKSTAGE_CORRIDOR.centerY;
+      }
     }
-  } else if (!curRoomId && targetRoomId) {
-    const destRoom = getBackstageRoomRect(targetRoomId);
-    if (Math.abs(bp.x - destRoom.doorX) > 12) {
-      steerX = destRoom.doorX;
-      steerY = BACKSTAGE_CORRIDOR.centerY;
-    } else {
-      steerX = destRoom.doorX;
-      steerY = Math.min(bp.targetY, destRoom.y + destRoom.h - 18);
+  } else {
+    const curRoomId = getBackstagePlayerRoom(world);
+    let targetRoomId: FacilitySceneId | null = null;
+    for (const r of BACKSTAGE_ROOMS) {
+      if (
+        bp.targetX >= r.x &&
+        bp.targetX <= r.x + r.w &&
+        bp.targetY >= r.y &&
+        bp.targetY <= r.y + r.h
+      ) {
+        targetRoomId = r.id;
+        break;
+      }
     }
-  } else if (curRoomId && curRoomId === targetRoomId && bp.targetY > 610 && bp.y < 606) {
-    // Inside the bottom room heading out the south archway: align to archway X cleanly before exiting
-    const arch = findNearestFrontBackArchway(bp.targetX);
-    if (Math.abs(bp.x - arch.x) > 10) {
-      steerX = arch.x;
-      steerY = 598;
+    if (!targetRoomId && bp.targetY > 610) {
+      const arch = findNearestFrontBackArchway(bp.targetX);
+      targetRoomId = arch.roomId;
+    }
+
+    if (curRoomId && curRoomId !== targetRoomId) {
+      const curRoom = getBackstageRoomRect(curRoomId);
+      if (Math.abs(bp.x - curRoom.doorX) > 10) {
+        steerX = curRoom.doorX;
+        steerY = curRoom.y < BACKSTAGE_CORRIDOR.y ? curRoom.y + curRoom.h - 24 : curRoom.y + 34;
+      } else {
+        steerX = curRoom.doorX;
+        steerY = BACKSTAGE_CORRIDOR.centerY;
+      }
+    } else if (!curRoomId && targetRoomId) {
+      const destRoom = getBackstageRoomRect(targetRoomId);
+      if (Math.abs(bp.x - destRoom.doorX) > 12) {
+        steerX = destRoom.doorX;
+        steerY = BACKSTAGE_CORRIDOR.centerY;
+      } else {
+        steerX = destRoom.doorX;
+        steerY = Math.min(bp.targetY, destRoom.y + destRoom.h - 18);
+      }
+    } else if (curRoomId && curRoomId === targetRoomId && bp.targetY > 610 && bp.y < 606) {
+      const arch = findNearestFrontBackArchway(bp.targetX);
+      if (Math.abs(bp.x - arch.x) > 10) {
+        steerX = arch.x;
+        steerY = 598;
+      }
     }
   }
 
@@ -1324,7 +1438,6 @@ export function tickBackstagePlayer(
     return null;
   }
 
-  // Reached final click destination?
   if (Math.hypot(bp.targetX - bp.x, bp.targetY - bp.y) <= 10) {
     const interactType = bp.pendingInteractType;
     const interactScene = bp.pendingInteractScene;
@@ -1347,12 +1460,16 @@ export function tickBackstagePlayer(
         return frontTarget;
       }
       exitBackstageToDiningHall(world, arrivedX > 120 ? arrivedX : undefined);
-    } else if (interactType === 'NPC' && interactScene) {
-      const roomRect = getBackstageRoomRect(interactScene);
-      if (roomRect.sideStoryStaffId && !world.mainStoryCompleted) {
-        const bond = world.specialStaffBonds[roomRect.sideStoryStaffId];
+    } else if (interactType === 'NPC' && interactScene && !world.mainStoryCompleted) {
+      const slot = getBackstagePlayerSlot(world);
+      const staffId =
+        slot && slot.roomKind
+          ? getBackstageSlotSpecialNpcId(slot.roomKind)
+          : getBackstageRoomRect(interactScene).sideStoryStaffId;
+      if (staffId) {
+        const bond = world.specialStaffBonds[staffId];
         if (!bond.recruited) {
-          triggerSpecialStaffRecruitmentSideStory(world, roomRect.sideStoryStaffId);
+          triggerSpecialStaffRecruitmentSideStory(world, staffId);
         }
       }
     }

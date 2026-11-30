@@ -723,7 +723,14 @@ export function facingFromRadians(rad: number | undefined, fallback: IsoFacing =
 
 function carryingWalkState(carrying: CarryItemType): IsoAnimState {
   if (carrying === 'BROTH_POT') return 'CARRY_POT';
-  if (carrying === 'SEAFOOD_TRAY' || carrying === 'COOKED_PLATTER') return 'CARRY_TRAY';
+  if (
+    carrying === 'SEAFOOD_TRAY' ||
+    carrying === 'COOKED_PLATTER' ||
+    carrying === 'RAW_MATERIAL' ||
+    carrying === 'BROTH_BASE'
+  ) {
+    return 'CARRY_TRAY';
+  }
   if (carrying === 'DIRTY_DISHES' || carrying === 'CLEAN_TABLEWARE') return 'CARRY_DISHES';
   return 'WALK';
 }
@@ -737,15 +744,21 @@ function taskStepToInteractAnim(step: TaskStep): IsoAnimState {
     case 'SERVE_BROTH':
       return 'SERVE_POT';
     case 'COOK_FOOD':
+    case 'PREP_BROTH_BASE':
       return 'COOK_WOK';
     case 'PICKUP_SEAFOOD':
+    case 'LOAD_RAW_FROM_WAREHOUSE':
       return 'PREP_CHOP';
     case 'CLEAR_TABLE':
       return 'CLEAR_WIPE';
     case 'SET_TABLEWARE':
+    case 'PICKUP_STERILIZER_DISH':
+    case 'REFILL_STERILIZER':
       return 'SET_TABLE';
     case 'RESTOCK_BUFFET':
     case 'DELIVER_COOKED':
+    case 'DELIVER_RAW_TO_STALL':
+    case 'REFILL_SEASONING_FIXTURE':
       return 'RESTOCK';
     case 'PICKUP_BROTH':
       return 'COOK_WOK';

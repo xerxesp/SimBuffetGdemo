@@ -652,16 +652,16 @@ export const DINING_HALL_BACKSTAGE_DOOR = {
   h: 40,
 };
 
-// 3 Seamless Front-Hall <-> Backstage Connecting Archways (aligned with top kitchen aisles & bottom backstage rooms)
+// 3 Seamless Front-Hall <-> Backstage Connecting Archways (symmetric aisles clear of all south backstage room slots)
 export const FRONT_BACK_ARCHWAYS: ReadonlyArray<{
   id: 'west' | 'center' | 'east';
   roomId: FacilitySceneId;
   x: number;
   halfWidth: number;
 }> = [
-  { id: 'west', roomId: 'restroom', x: 221, halfWidth: 24 },
-  { id: 'center', roomId: 'equipment_room', x: 406, halfWidth: 26 },
-  { id: 'east', roomId: 'dormitory', x: 682, halfWidth: 28 },
+  { id: 'west', roomId: 'restroom', x: 216, halfWidth: 24 },
+  { id: 'center', roomId: 'equipment_room', x: 480, halfWidth: 26 },
+  { id: 'east', roomId: 'dormitory', x: 744, halfWidth: 26 },
 ];
 
 export function findNearestFrontBackArchway(x: number) {

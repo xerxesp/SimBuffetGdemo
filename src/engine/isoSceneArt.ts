@@ -1,4 +1,9 @@
 import {
+  getBackstageCorridorMaxX,
+  getBackstageOuterMaxX,
+  getBackstageUnlockedFootprints,
+} from '../data/buildingConfig';
+import {
   CANVAS_HEIGHT,
   CANVAS_WIDTH,
   getFrontHallEntranceLayout,
@@ -8,7 +13,15 @@ import {
   BACKSTAGE_ROOMS,
   FRONT_BACK_ARCHWAYS,
 } from '../data/policyAndTechConfig';
-import { FacilitySceneId, GamePhase, GameWorld, HolidayId, SeasonId, WeatherId } from '../types/game';
+import {
+  BackstageRoomSlot,
+  FacilitySceneId,
+  GamePhase,
+  GameWorld,
+  HolidayId,
+  SeasonId,
+  WeatherId,
+} from '../types/game';
 import {
   drawIsoPropSprite,
   getPaintedSurfaceCanvas,
@@ -978,27 +991,43 @@ export function drawIsoFoundationSlab(
   frontW: number,
   frontH: number,
   unifiedMinY: number,
-  unifiedMaxX: number
+  unifiedMaxX: number,
+  shopLevel = 1,
+  useModularBackstage = false
 ) {
   const backD = Math.abs(unifiedMinY);
+  const backRects = useModularBackstage
+    ? getBackstageUnlockedFootprints(shopLevel).map((r) => ({
+        x: r.x,
+        y: unifiedMinY + r.y,
+        w: r.w,
+        d: r.h,
+      }))
+    : [{ x: 0, y: unifiedMinY, w: unifiedMaxX, d: backD }];
 
   // Soft two-tier floating architectural cutaway drop shadow
-  drawIsoQuadFlat(ctx, 24, unifiedMinY + 24, unifiedMaxX, backD, -26, 'rgba(3, 9, 10, 0.34)');
+  for (const br of backRects) {
+    drawIsoQuadFlat(ctx, br.x + 24, br.y + 24, br.w, br.d, -26, 'rgba(3, 9, 10, 0.34)');
+  }
   drawIsoQuadFlat(ctx, 24, 24, frontW, frontH, -26, 'rgba(3, 9, 10, 0.34)');
-  drawIsoQuadFlat(ctx, 13, unifiedMinY + 13, unifiedMaxX, backD, -23, 'rgba(4, 10, 11, 0.48)');
+  for (const br of backRects) {
+    drawIsoQuadFlat(ctx, br.x + 13, br.y + 13, br.w, br.d, -23, 'rgba(4, 10, 11, 0.48)');
+  }
   drawIsoQuadFlat(ctx, 13, 13, frontW, frontH, -23, 'rgba(4, 10, 11, 0.48)');
 
   // Lower dark slate subfloor stratum (-22 .. -8)
-  drawIsoBoxFlat(
-    ctx,
-    0,
-    unifiedMinY,
-    unifiedMaxX,
-    backD,
-    14,
-    { top: '#2E2219', left: '#231A14', right: '#18110D', stroke: INK, lineWidth: 1.4 },
-    -22
-  );
+  for (const br of backRects) {
+    drawIsoBoxFlat(
+      ctx,
+      br.x,
+      br.y,
+      br.w,
+      br.d,
+      14,
+      { top: '#2E2219', left: '#231A14', right: '#18110D', stroke: INK, lineWidth: 1.4 },
+      -22
+    );
+  }
   drawIsoBoxFlat(
     ctx,
     0,
@@ -1011,16 +1040,18 @@ export function drawIsoFoundationSlab(
   );
 
   // Upper warm walnut architectural fascia band (-8 .. 0)
-  drawIsoBoxFlat(
-    ctx,
-    0,
-    unifiedMinY,
-    unifiedMaxX,
-    backD,
-    8,
-    { top: '#4B3220', left: '#4D3220', right: '#382416', stroke: INK, lineWidth: 1.2 },
-    -8
-  );
+  for (const br of backRects) {
+    drawIsoBoxFlat(
+      ctx,
+      br.x,
+      br.y,
+      br.w,
+      br.d,
+      8,
+      { top: '#4B3220', left: '#4D3220', right: '#382416', stroke: INK, lineWidth: 1.2 },
+      -8
+    );
+  }
   drawIsoBoxFlat(
     ctx,
     0,
@@ -1179,7 +1210,7 @@ function drawWindowSunbeamEast(
 
 export function drawIsoSceneFloors(
   ctx: CanvasRenderingContext2D,
-  _world: GameWorld,
+  world: GameWorld,
   decorId: string,
   frontW: number,
   frontH: number,
@@ -1193,19 +1224,48 @@ export function drawIsoSceneFloors(
   const backD = Math.abs(backstageOffsetY);
   const { sunStrength, lanternGlow, isWarmDusk } = computeAtmosphereWeights(atmo);
 
-  // 1. Backstage Wing Subfloor & Central Terrazzo Corridor
-  drawIsoQuadFlat(ctx, 0, unifiedMinY, unifiedMaxX, backD, 0, '#5A4738');
-  fillIsoFloorTextured(
-    ctx,
-    BACKSTAGE_CORRIDOR.x,
-    BACKSTAGE_CORRIDOR.y + backstageOffsetY,
-    BACKSTAGE_CORRIDOR.w,
-    BACKSTAGE_CORRIDOR.h,
-    'terrazzo_stone',
-    0.05
-  );
+  const useModularBackstage = Boolean(world.build && world.build.backstageSlots.length > 0);
+  // 1. Backstage Wing Subfloor & Central Terrazzo Corridor (ONLY unlocked footprints when modular!)
+  if (useModularBackstage) {
+    const unlockedRects = getBackstageUnlockedFootprints(world.shopLevel);
+    for (const r of unlockedRects) {
+      drawIsoQuadFlat(ctx, r.x, backstageOffsetY + r.y, r.w, r.h, 0, '#5A4738');
+      if (r.kind === 'ARCH_BRIDGE') {
+        fillIsoFloorTextured(
+          ctx,
+          r.x + 4,
+          backstageOffsetY + r.y - 6,
+          r.w - 8,
+          r.h + 6,
+          'terrazzo_stone',
+          0.05
+        );
+      }
+    }
+    const corridorMaxX = getBackstageCorridorMaxX(world.shopLevel);
+    fillIsoFloorTextured(
+      ctx,
+      BACKSTAGE_CORRIDOR.x,
+      BACKSTAGE_CORRIDOR.y + backstageOffsetY,
+      corridorMaxX - BACKSTAGE_CORRIDOR.x,
+      BACKSTAGE_CORRIDOR.h,
+      'terrazzo_stone',
+      0.06
+    );
+  } else {
+    drawIsoQuadFlat(ctx, 0, unifiedMinY, unifiedMaxX, backD, 0, '#5A4738');
+    fillIsoFloorTextured(
+      ctx,
+      BACKSTAGE_CORRIDOR.x,
+      BACKSTAGE_CORRIDOR.y + backstageOffsetY,
+      BACKSTAGE_CORRIDOR.w,
+      BACKSTAGE_CORRIDOR.h,
+      'terrazzo_stone',
+      0.05
+    );
+  }
 
-  // 2. Distinct Architectural Textured Floor for each of the 7 Backstage Rooms
+  // 2. Distinct Architectural Textured Floor for Backstage Rooms (Modular 10-Slot Build System or Legacy 7 Rooms)
   const roomTextures: Record<FacilitySceneId, TextureKey> = {
     cold_storage: 'cold_slate',
     hot_kitchen: 'kitchen_quarry',
@@ -1214,91 +1274,165 @@ export function drawIsoSceneFloors(
     restroom: 'celadon_floor',
     equipment_room: 'equipment_concrete',
     dormitory: 'dorm_oak',
+    shower_room: 'celadon_floor',
   };
 
-  for (const r of BACKSTAGE_ROOMS) {
-    const rwy = r.y + backstageOffsetY;
-    fillIsoFloorTextured(ctx, r.x, rwy, r.w, r.h, roomTextures[r.id], 0.05);
+  if (world.build && world.build.backstageSlots.length > 0) {
+    const kindToTex = (kind: string): TextureKey => {
+      if (kind === 'warehouse_live') return 'cold_slate';
+      if (kind === 'hot_kitchen') return 'kitchen_quarry';
+      if (kind === 'dish_washroom' || kind === 'restroom' || kind === 'shower_room') {
+        return 'celadon_floor';
+      }
+      if (kind === 'office') return 'office_walnut';
+      if (kind === 'equipment_room') return 'equipment_concrete';
+      return 'dorm_oak';
+    };
 
-    // Subtle room-specific architectural floor insets
-    if (r.id === 'cold_storage') {
-      drawFloorDrainGrate(ctx, r.x + 22, rwy + r.h - 32, r.w - 44, 11, true);
-    } else if (r.id === 'hot_kitchen') {
-      drawFloorDrainGrate(ctx, r.x + 26, rwy + 124, r.w - 52, 10, true);
-    } else if (r.id === 'dish_washroom') {
-      drawFloorDrainGrate(ctx, r.x + 28, rwy + r.h - 34, r.w - 56, 10, true);
-    } else if (r.id === 'equipment_room') {
-      // Subtle industrial safety zone border painted on concrete floor
-      drawIsoQuadFlat(
-        ctx,
-        r.x + 16,
-        rwy + 16,
-        r.w - 32,
-        r.h - 32,
-        0.18,
-        'rgba(0,0,0,0)',
-        'rgba(217, 169, 68, 0.42)',
-        1.1
-      );
-    } else if (r.id === 'dormitory') {
-      // Cozy woven tatami / lounge rug under the tea area
-      drawIsoQuadFlat(
-        ctx,
-        r.x + 56,
-        rwy + 114,
-        148,
-        92,
-        0.22,
-        '#9E7E5D',
-        '#6E5238',
-        1.0
-      );
-      drawIsoQuadFlat(
-        ctx,
-        r.x + 62,
-        rwy + 120,
-        136,
-        80,
-        0.26,
-        '#B69672',
-        'rgba(232, 201, 122, 0.35)',
-        0.75
-      );
-    } else if (r.id === 'office') {
-      // Elegant muted teal-gold desk rug
-      drawIsoQuadFlat(
-        ctx,
-        r.x + 34,
-        rwy + 92,
-        144,
-        106,
-        0.22,
-        '#365955',
-        '#C9A45C',
-        1.0
-      );
+    for (const slot of world.build.backstageSlots) {
+      const rwy = slot.y + backstageOffsetY;
+      // Requirement 5: Do NOT render locked/unexpanded backstage rooms at all
+      if (slot.minShopLevel > world.shopLevel) {
+        continue;
+      }
+
+      const isHov =
+        hoverPos !== null &&
+        hoverPos.x >= slot.x &&
+        hoverPos.x <= slot.x + slot.w &&
+        hoverPos.y >= rwy &&
+        hoverPos.y <= rwy + slot.h;
+
+      if (!slot.roomKind) {
+        // Unlocked empty plot: do NOT draw a room box, only a subtle dashed build footprint on hover/prep
+        if (world.phase === 'PREP' || isHov) {
+          const c0 = w2i(slot.x + 8, rwy + 8, 0.2);
+          const c1 = w2i(slot.x + slot.w - 8, rwy + 8, 0.2);
+          const c2 = w2i(slot.x + slot.w - 8, rwy + slot.h - 8, 0.2);
+          const c3 = w2i(slot.x + 8, rwy + slot.h - 8, 0.2);
+          ctx.save();
+          ctx.fillStyle = isHov ? 'rgba(232, 201, 122, 0.14)' : 'rgba(232, 201, 122, 0.05)';
+          ctx.strokeStyle = isHov ? 'rgba(253, 224, 71, 0.72)' : 'rgba(232, 201, 122, 0.26)';
+          ctx.lineWidth = isHov ? 1.5 : 1.0;
+          ctx.setLineDash([5, 5]);
+          ctx.beginPath();
+          ctx.moveTo(c0.x, c0.y);
+          ctx.lineTo(c1.x, c1.y);
+          ctx.lineTo(c2.x, c2.y);
+          ctx.lineTo(c3.x, c3.y);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        continue;
+      }
+
+      fillIsoFloorTextured(ctx, slot.x, rwy, slot.w, slot.h, kindToTex(slot.roomKind), 0.06);
+      if (slot.roomKind === 'warehouse_live' || slot.roomKind === 'dish_washroom' || slot.roomKind === 'hot_kitchen') {
+        drawFloorDrainGrate(ctx, slot.x + 18, rwy + slot.h - 26, slot.w - 36, 9, true);
+      } else if (slot.roomKind === 'equipment_room') {
+        drawIsoQuadFlat(
+          ctx,
+          slot.x + 12,
+          rwy + 12,
+          slot.w - 24,
+          slot.h - 24,
+          0.18,
+          'rgba(0,0,0,0)',
+          'rgba(217, 169, 68, 0.45)',
+          1.1
+        );
+      } else if (slot.roomKind === 'office') {
+        drawIsoQuadFlat(
+          ctx,
+          slot.x + 24,
+          rwy + 68,
+          slot.w - 48,
+          slot.h - 110,
+          0.2,
+          '#365955',
+          '#C9A45C',
+          0.95
+        );
+      } else if (slot.roomKind === 'dormitory') {
+        drawIsoQuadFlat(
+          ctx,
+          slot.x + 22,
+          rwy + 74,
+          slot.w - 44,
+          slot.h - 114,
+          0.2,
+          '#A68663',
+          '#6E5238',
+          0.9
+        );
+      }
+
+      if (isHov) {
+        drawIsoQuadFlat(
+          ctx,
+          slot.x + 2,
+          rwy + 2,
+          slot.w - 4,
+          slot.h - 4,
+          0.38,
+          'rgba(253, 224, 71, 0.13)',
+          '#FDE047',
+          1.5
+        );
+      }
     }
+  } else {
+    for (const r of BACKSTAGE_ROOMS) {
+      const rwy = r.y + backstageOffsetY;
+      fillIsoFloorTextured(ctx, r.x, rwy, r.w, r.h, roomTextures[r.id], 0.05);
 
-    // Room hover / active selection architectural outline
-    const isHov =
-      hoverPos !== null &&
-      hoverPos.x >= r.x &&
-      hoverPos.x <= r.x + r.w &&
-      hoverPos.y >= rwy &&
-      hoverPos.y <= rwy + r.h;
+      if (r.id === 'cold_storage') {
+        drawFloorDrainGrate(ctx, r.x + 22, rwy + r.h - 32, r.w - 44, 11, true);
+      } else if (r.id === 'hot_kitchen') {
+        drawFloorDrainGrate(ctx, r.x + 26, rwy + 124, r.w - 52, 10, true);
+      } else if (r.id === 'dish_washroom') {
+        drawFloorDrainGrate(ctx, r.x + 28, rwy + r.h - 34, r.w - 56, 10, true);
+      } else if (r.id === 'equipment_room') {
+        drawIsoQuadFlat(
+          ctx,
+          r.x + 16,
+          rwy + 16,
+          r.w - 32,
+          r.h - 32,
+          0.18,
+          'rgba(0,0,0,0)',
+          'rgba(217, 169, 68, 0.42)',
+          1.1
+        );
+      } else if (r.id === 'dormitory') {
+        drawIsoQuadFlat(ctx, r.x + 56, rwy + 114, 148, 92, 0.22, '#9E7E5D', '#6E5238', 1.0);
+        drawIsoQuadFlat(ctx, r.x + 62, rwy + 120, 136, 80, 0.26, '#B69672', 'rgba(232, 201, 122, 0.35)', 0.75);
+      } else if (r.id === 'office') {
+        drawIsoQuadFlat(ctx, r.x + 34, rwy + 92, 144, 106, 0.22, '#365955', '#C9A45C', 1.0);
+      }
 
-    if (isHov || activeBackstageRoom === r.id) {
-      drawIsoQuadFlat(
-        ctx,
-        r.x + 2,
-        rwy + 2,
-        r.w - 4,
-        r.h - 4,
-        0.38,
-        isHov ? 'rgba(253, 224, 71, 0.11)' : 'rgba(232, 201, 122, 0.08)',
-        isHov ? '#FDE047' : '#D9B166',
-        1.5
-      );
+      const isHov =
+        hoverPos !== null &&
+        hoverPos.x >= r.x &&
+        hoverPos.x <= r.x + r.w &&
+        hoverPos.y >= rwy &&
+        hoverPos.y <= rwy + r.h;
+
+      if (isHov || activeBackstageRoom === r.id) {
+        drawIsoQuadFlat(
+          ctx,
+          r.x + 2,
+          rwy + 2,
+          r.w - 4,
+          r.h - 4,
+          0.38,
+          isHov ? 'rgba(253, 224, 71, 0.11)' : 'rgba(232, 201, 122, 0.08)',
+          isHov ? '#FDE047' : '#D9B166',
+          1.5
+        );
+      }
     }
   }
 
@@ -1405,7 +1539,7 @@ export function drawIsoSceneFloors(
   drawFloorDrainGrate(ctx, 520, 108, 195, 10, true);
 
   // Lv.2..Lv.5 Architectural Floor Trim & Gilded Border Progression
-  const shopLvl = _world.shopLevel;
+  const shopLvl = world.shopLevel;
   if (shopLvl >= 2) {
     // Carved walnut perimeter floor border framing main dining area
     drawIsoQuadFlat(
@@ -1446,7 +1580,7 @@ export function drawIsoSceneFloors(
   }
 
   // Exterior Harbor-Stone Waiting Veranda directly outside the Front Entrance Gate!
-  const entrance = getFrontHallEntranceLayout(_world.shopLevel);
+  const entrance = getFrontHallEntranceLayout(world.shopLevel);
   const ver = entrance.veranda;
   const isRainVer = atmo?.weather === 'RAINY' || atmo?.weather === 'TYPHOON';
   const isSnowVer = atmo?.weather === 'SNOWY' || atmo?.season === 'WINTER';
@@ -1647,17 +1781,25 @@ export function drawIsoSceneFloors(
   }
 
   // 4. Wall-Base Soft Ambient Occlusion Contact Shadows (grounds walls crisply to floors!)
-  drawWallBaseAO(ctx, 0, unifiedMinY, unifiedMaxX, 18, true);
-  drawWallBaseAO(ctx, 0, unifiedMinY, 18, frontH - unifiedMinY, false);
-  drawWallBaseAO(ctx, 0, 0, frontW, 16, true);
-  // Interior backstage divider contact AO
-  drawWallBaseAO(ctx, 24, 285 + backstageOffsetY, 912, 13, true);
-  drawWallBaseAO(ctx, 24, 362 + backstageOffsetY, 912, 13, true);
-  for (const divX of [254, 484, 714]) {
-    drawWallBaseAO(ctx, divX, unifiedMinY + 20, 12, 256, false);
+  const aoBackMaxX = useModularBackstage ? getBackstageOuterMaxX(world.shopLevel) : unifiedMaxX;
+  drawWallBaseAO(ctx, 0, unifiedMinY, aoBackMaxX, 18, true);
+  if (useModularBackstage && world.shopLevel < 2) {
+    drawWallBaseAO(ctx, 0, unifiedMinY, 18, 360, false);
+    drawWallBaseAO(ctx, 0, 0, 18, frontH, false);
+  } else {
+    drawWallBaseAO(ctx, 0, unifiedMinY, 18, frontH - unifiedMinY, false);
   }
-  drawWallBaseAO(ctx, 328, 362 + backstageOffsetY, 12, 280, false);
-  drawWallBaseAO(ctx, 640, 362 + backstageOffsetY, 12, 280, false);
+  drawWallBaseAO(ctx, 0, 0, frontW, 16, true);
+  // Interior backstage divider contact AO (legacy 7-room layout only)
+  if (!useModularBackstage) {
+    drawWallBaseAO(ctx, 24, 285 + backstageOffsetY, 912, 13, true);
+    drawWallBaseAO(ctx, 24, 362 + backstageOffsetY, 912, 13, true);
+    for (const divX of [254, 484, 714]) {
+      drawWallBaseAO(ctx, divX, unifiedMinY + 20, 12, 256, false);
+    }
+    drawWallBaseAO(ctx, 328, 362 + backstageOffsetY, 12, 280, false);
+    drawWallBaseAO(ctx, 640, 362 + backstageOffsetY, 12, 280, false);
+  }
 
   // 5. Volumetric Diagonal Sunlight Shafts from West Lattice Windows (kept clear of entrance signboard & reception)
   if (sunStrength > 0.08) {
@@ -2059,10 +2201,14 @@ export function drawIsoSceneWalls(
   unifiedMaxX: number,
   backstageOffsetY: number,
   decorId: string,
-  atmo?: SceneAtmosphere
+  atmo?: SceneAtmosphere,
+  shopLevel = 1,
+  useModularBackstage = false,
+  builtBackstageSlots?: BackstageRoomSlot[]
 ) {
   const WALL_H = 74;
   const WALL_T = 14;
+  const backOuterMaxX = useModularBackstage ? getBackstageOuterMaxX(shopLevel) : unifiedMaxX;
   const wallCapColor =
     decorId === 'retro_mahogany'
       ? '#641F1B'
@@ -2089,10 +2235,9 @@ export function drawIsoSceneWalls(
           : null;
 
   // ==========================================
-  // 1. TALL BACK-RIGHT OUTER WALL (wy = UNIFIED_MIN_Y - WALL_T, wx = -WALL_T..960)
+  // 1. TALL BACK-RIGHT OUTER WALL (wy = UNIFIED_MIN_Y - WALL_T, wx = -WALL_T..backOuterMaxX)
   // ==========================================
-  // Solid wall shell & top themed cap
-  drawIsoBoxFlat(ctx, -WALL_T, unifiedMinY - WALL_T, unifiedMaxX + WALL_T, WALL_T, WALL_H, {
+  drawIsoBoxFlat(ctx, -WALL_T, unifiedMinY - WALL_T, backOuterMaxX + WALL_T, WALL_T, WALL_H, {
     top: wallCapColor,
     left: '#D6BE97',
     right: '#644028',
@@ -2100,43 +2245,83 @@ export function drawIsoSceneWalls(
     lineWidth: 1.15,
   });
 
-  // Textured interior wall zones along the 4 top-row Backstage rooms!
-  // Cold storage (0..248): cold stainless cladding
-  fillIsoWallFaceSouth(ctx, 0, unifiedMinY, 248, WALL_H, 0, 'wall_cold_s');
-  // Hot kitchen (248..478): celadon ceramic wet backsplash!
-  fillIsoWallFaceSouth(ctx, 248, unifiedMinY, 230, WALL_H, 0, 'wall_celadon_s');
-  // Dish washroom (478..708): celadon ceramic wet tile wall!
-  fillIsoWallFaceSouth(ctx, 478, unifiedMinY, 230, WALL_H, 0, 'wall_celadon_s');
-  // Manager Office (708..960): refined plaster & cedar wainscoting!
-  fillIsoWallFaceSouth(ctx, 708, unifiedMinY, 252, WALL_H, 0, 'wall_wainscot_s');
+  if (useModularBackstage) {
+    // Clean warm plaster wainscot along outer backstage north wall (matched cladding behind built wet/cold rooms)
+    fillIsoWallFaceSouth(ctx, 0, unifiedMinY, backOuterMaxX, WALL_H, 0, 'wall_wainscot_s');
+    for (const slot of builtBackstageSlots ?? []) {
+      if (slot.y >= 300 || !slot.roomKind) continue;
+      if (slot.roomKind === 'warehouse_live') {
+        fillIsoWallFaceSouth(ctx, slot.x, unifiedMinY, slot.w, WALL_H, 0, 'wall_cold_s');
+      } else if (
+        slot.roomKind === 'dish_washroom' ||
+        slot.roomKind === 'hot_kitchen' ||
+        slot.roomKind === 'restroom' ||
+        slot.roomKind === 'shower_room'
+      ) {
+        fillIsoWallFaceSouth(ctx, slot.x, unifiedMinY, slot.w, WALL_H, 0, 'wall_celadon_s');
+      }
+    }
+  } else {
+    // Legacy 7-room hardcoded wall textures
+    fillIsoWallFaceSouth(ctx, 0, unifiedMinY, 248, WALL_H, 0, 'wall_cold_s');
+    fillIsoWallFaceSouth(ctx, 248, unifiedMinY, 230, WALL_H, 0, 'wall_celadon_s');
+    fillIsoWallFaceSouth(ctx, 478, unifiedMinY, 230, WALL_H, 0, 'wall_celadon_s');
+    fillIsoWallFaceSouth(ctx, 708, unifiedMinY, 252, WALL_H, 0, 'wall_wainscot_s');
+  }
 
   // Subtle top themed coping trim over the back-right wall
-  drawIsoQuadFlat(ctx, -WALL_T, unifiedMinY - WALL_T, unifiedMaxX + WALL_T, WALL_T, WALL_H, wallCapColor, INK, 1.1);
+  drawIsoQuadFlat(ctx, -WALL_T, unifiedMinY - WALL_T, backOuterMaxX + WALL_T, WALL_T, WALL_H, wallCapColor, INK, 1.1);
 
-  // Wall details mounted cleanly on the tall back-right wall:
-  drawWallScrollSouth(ctx, 775, unifiedMinY + 0.5, 68, 34, 28); // Office calligraphy scroll
-  drawWallLatticeWindowSouth(ctx, 868, unifiedMinY + 0.5, 58, 34, 26, true, atmo); // Office window
+  if (!useModularBackstage) {
+    drawWallScrollSouth(ctx, 775, unifiedMinY + 0.5, 68, 34, 28);
+    drawWallLatticeWindowSouth(ctx, 868, unifiedMinY + 0.5, 58, 34, 26, true, atmo);
+  }
 
   // ==========================================
-  // 2. TALL BACK-LEFT OUTER WALL (wx = -WALL_T, wy = UNIFIED_MIN_Y..frontH)
+  // 2. TALL BACK-LEFT OUTER WALL (wx = -WALL_T)
+  // Hide south-west backstage wall segment at Lv.1 while bs_6 is locked!
   // ==========================================
-  drawIsoBoxFlat(ctx, -WALL_T, unifiedMinY, WALL_T, frontH - unifiedMinY, WALL_H, {
-    top: wallCapColor,
-    left: '#644028',
-    right: '#C5AC84',
-    stroke: INK,
-    lineWidth: 1.15,
-  });
+  if (useModularBackstage && shopLevel < 2) {
+    // North Wing west outer wall only (wy = unifiedMinY .. unifiedMinY + 360)
+    drawIsoBoxFlat(ctx, -WALL_T, unifiedMinY, WALL_T, 360, WALL_H, {
+      top: wallCapColor,
+      left: '#644028',
+      right: '#C5AC84',
+      stroke: INK,
+      lineWidth: 1.15,
+    });
+    fillIsoWallFaceEast(ctx, 0, unifiedMinY, 360, WALL_H, 0, 'wall_wainscot_e');
+    drawIsoQuadFlat(ctx, -WALL_T, unifiedMinY, WALL_T, 360, WALL_H, wallCapColor, INK, 1.1);
 
-  // Room-matched textured East-facing inner wall strips along wx = 0:
-  // Cold storage (-662..-384)
-  fillIsoWallFaceEast(ctx, 0, unifiedMinY, 278, WALL_H, 0, 'wall_cold_e');
-  // Corridor end (-384..-307)
-  fillIsoWallFaceEast(ctx, 0, unifiedMinY + 278, 77, WALL_H, 0, 'wall_wainscot_e');
-  // Restroom (-307..-20): signature celadon glazed ceramic tiles!
-  fillIsoWallFaceEast(ctx, 0, unifiedMinY + 355, 287, WALL_H, 0, 'wall_celadon_e');
-  // Front Hall left wall (0..frontH): warm plaster + carved cedar wainscoting!
-  fillIsoWallFaceEast(ctx, 0, 0, frontH, WALL_H, 0, 'wall_wainscot_e');
+    // Front Hall west outer wall (wy = -20 .. frontH)
+    drawIsoBoxFlat(ctx, -WALL_T, -20, WALL_T, frontH + 20, WALL_H, {
+      top: wallCapColor,
+      left: '#644028',
+      right: '#C5AC84',
+      stroke: INK,
+      lineWidth: 1.15,
+    });
+    fillIsoWallFaceEast(ctx, 0, 0, frontH, WALL_H, 0, 'wall_wainscot_e');
+    drawIsoQuadFlat(ctx, -WALL_T, -20, WALL_T, frontH + 20, WALL_H, wallCapColor, INK, 1.1);
+  } else {
+    drawIsoBoxFlat(ctx, -WALL_T, unifiedMinY, WALL_T, frontH - unifiedMinY, WALL_H, {
+      top: wallCapColor,
+      left: '#644028',
+      right: '#C5AC84',
+      stroke: INK,
+      lineWidth: 1.15,
+    });
+
+    if (useModularBackstage) {
+      fillIsoWallFaceEast(ctx, 0, unifiedMinY, frontH - unifiedMinY, WALL_H, 0, 'wall_wainscot_e');
+    } else {
+      fillIsoWallFaceEast(ctx, 0, unifiedMinY, 278, WALL_H, 0, 'wall_cold_e');
+      fillIsoWallFaceEast(ctx, 0, unifiedMinY + 278, 77, WALL_H, 0, 'wall_wainscot_e');
+      fillIsoWallFaceEast(ctx, 0, unifiedMinY + 355, 287, WALL_H, 0, 'wall_celadon_e');
+      fillIsoWallFaceEast(ctx, 0, 0, frontH, WALL_H, 0, 'wall_wainscot_e');
+    }
+    drawIsoQuadFlat(ctx, -WALL_T, unifiedMinY, WALL_T, frontH - unifiedMinY, WALL_H, wallCapColor, INK, 1.1);
+  }
 
   // Subtle theme-specific wash & brass/coral/jade dado molding along front-hall west wall!
   if (trimAccent) {
@@ -2151,7 +2336,6 @@ export function drawIsoSceneWalls(
     const w2 = w2i(0.2, frontH, 0);
     const w3 = w2i(0.2, 0, 0);
     drawPoly(ctx, [w0, w1, w2, w3], washCol);
-    // Horizontal decorative molding strip along mid-wall height
     const m0 = w2i(0.3, 0, 31);
     const m1 = w2i(0.3, frontH, 31);
     ctx.save();
@@ -2164,20 +2348,19 @@ export function drawIsoSceneWalls(
     ctx.restore();
   }
 
-  // Top themed cap for back-left outer wall
-  drawIsoQuadFlat(ctx, -WALL_T, unifiedMinY, WALL_T, frontH - unifiedMinY, WALL_H, wallCapColor, INK, 1.1);
-
   // Wall-mounted features along Back-Left outer wall:
-  drawRestroomWallMirrorEast(ctx, 0.6, unifiedMinY + 425); // Restroom wall mirror
-  drawLandscapeFoldingScreenEast(ctx, 2, 134, 108, 44); // Signature 4-panel Shanshui screen behind reception!
+  if (!useModularBackstage) {
+    drawRestroomWallMirrorEast(ctx, 0.6, unifiedMinY + 425);
+  }
+  drawLandscapeFoldingScreenEast(ctx, 2, 134, 108, 44);
   drawWallLatticeWindowEast(ctx, 0.5, 290, 86, 36, 26, atmo);
   drawWallLatticeWindowEast(ctx, 0.5, 456, 86, 36, 26, atmo);
   if (frontH > CANVAS_HEIGHT) {
     drawWallLatticeWindowEast(ctx, 0.5, CANVAS_HEIGHT + 34, 86, 36, 26, atmo);
   }
 
-  // Structural Timber Pilasters along both exterior back walls (themed per decorId!)
-  for (let px = 0; px <= unifiedMaxX; px += 240) {
+  // Structural Timber Pilasters along both exterior back walls
+  for (let px = 0; px <= backOuterMaxX; px += 240) {
     drawIsoBoxFlat(ctx, px - 6, unifiedMinY - 13, 14, 15, WALL_H + 3, {
       ...pilasterPalette,
       stroke: INK,
@@ -2188,6 +2371,8 @@ export function drawIsoSceneWalls(
     }
   }
   for (let py = unifiedMinY + 220; py <= frontH; py += 220) {
+    // Skip pilasters in the locked south-west backstage gap at Lv.1
+    if (useModularBackstage && shopLevel < 2 && py > unifiedMinY + 356 && py < -14) continue;
     drawIsoBoxFlat(ctx, -13, py - 6, 15, 14, WALL_H + 3, {
       ...pilasterPalette,
       stroke: INK,
@@ -2198,14 +2383,23 @@ export function drawIsoSceneWalls(
     }
   }
 
-  // Flat brass doorway saddle thresholds along Backstage Corridor (floor-level z=0.55 so characters walk over them)
-  const topWallY = 278 + backstageOffsetY;
-  for (const doorX of [135, 365, 595, 825]) {
-    drawIsoQuadFlat(ctx, doorX - 26, topWallY - 1, 52, 10, 0.55, '#B99254', '#5C3D1C', 0.85);
-  }
-  const bottomWallY = 355 + backstageOffsetY;
-  for (const doorX of [172, 480, 788]) {
-    drawIsoQuadFlat(ctx, doorX - 26, bottomWallY - 1, 52, 10, 0.55, '#B99254', '#5C3D1C', 0.85);
+  // Flat brass doorway saddle thresholds ONLY at actual built rooms (or legacy rooms)
+  if (useModularBackstage) {
+    for (const slot of builtBackstageSlots ?? []) {
+      const rwy = slot.y + backstageOffsetY;
+      const isTop = slot.y < 300;
+      const saddleY = isTop ? rwy + slot.h - 2 : rwy - 5;
+      drawIsoQuadFlat(ctx, slot.doorX - 24, saddleY, 48, 8, 0.55, '#B99254', '#5C3D1C', 0.85);
+    }
+  } else {
+    const topWallY = 278 + backstageOffsetY;
+    for (const doorX of [135, 365, 595, 825]) {
+      drawIsoQuadFlat(ctx, doorX - 26, topWallY - 1, 52, 10, 0.55, '#B99254', '#5C3D1C', 0.85);
+    }
+    const bottomWallY = 355 + backstageOffsetY;
+    for (const doorX of [172, 480, 788]) {
+      drawIsoQuadFlat(ctx, doorX - 26, bottomWallY - 1, 52, 10, 0.55, '#B99254', '#5C3D1C', 0.85);
+    }
   }
 
   // ==========================================
@@ -2331,11 +2525,14 @@ function drawSeamlessVerticalPartitionSlice(
 export function collectIsoInteriorWallDepthItems(
   ctx: CanvasRenderingContext2D,
   unifiedMinY: number,
-  backstageOffsetY: number
+  backstageOffsetY: number,
+  useModularBackstage = false,
+  builtBackstageSlots?: BackstageRoomSlot[]
 ): Array<{ depth: number; draw: () => void }> {
   const out: Array<{ depth: number; draw: () => void }> = [];
   const PART_H = 38;
 
+  if (!useModularBackstage) {
   // 1. Vertical dividers between top-row backstage rooms (4 seamless slices each)
   const topDividers: Array<{ x: number; celadon?: boolean }> = [
     { x: 246 },
@@ -2468,15 +2665,81 @@ export function collectIsoInteriorWallDepthItems(
       });
     }
   }
+  } else if (builtBackstageSlots && builtBackstageSlots.length > 0) {
+    // Draw low cutaway walls ONLY bordering actually built modular backstage rooms (hide unbuilt slots cleanly)
+    const builtSet = new Set(builtBackstageSlots.map((s) => s.slotId));
+    for (const slot of builtBackstageSlots) {
+      const rwy = slot.y + backstageOffsetY;
+      const isTop = slot.y < 300;
+      const wallY = isTop ? rwy + slot.h - 4 : rwy - 2;
+      const doorLeft = slot.x + slot.w * 0.5 - 26;
+      const doorRight = slot.x + slot.w * 0.5 + 26;
+      // Corridor-facing cutaway wall with centered doorway gap
+      out.push({
+        depth: (slot.x + doorLeft) * 0.5 + wallY + 3,
+        draw: () =>
+          drawIsoBoxFlat(ctx, slot.x, wallY, Math.max(8, doorLeft - slot.x), 6, 22, {
+            top: '#583821',
+            left: '#9D7B57',
+            right: '#694428',
+            stroke: INK,
+            lineWidth: 0.8,
+          }),
+      });
+      out.push({
+        depth: (doorRight + slot.x + slot.w) * 0.5 + wallY + 3,
+        draw: () =>
+          drawIsoBoxFlat(ctx, doorRight, wallY, Math.max(8, slot.x + slot.w - doorRight), 6, 22, {
+            top: '#583821',
+            left: '#9D7B57',
+            right: '#694428',
+            stroke: INK,
+            lineWidth: 0.8,
+          }),
+      });
+      // Left & right side partition walls of built room
+      if (slot.x > 30) {
+        out.push({
+          depth: slot.x - 2 + rwy + slot.h * 0.5,
+          draw: () =>
+            drawIsoBoxFlat(ctx, slot.x - 4, rwy, 5, slot.h, 24, {
+              top: '#583821',
+              left: '#9D7B57',
+              right: '#694428',
+              stroke: INK,
+              lineWidth: 0.8,
+            }),
+        });
+      }
+      const rightEdgeX = slot.x + slot.w;
+      const hasRightNeighbor = builtBackstageSlots.some(
+        (other) =>
+          builtSet.has(other.slotId) &&
+          Math.abs(other.y - slot.y) < 10 &&
+          Math.abs(other.x - rightEdgeX) < 16
+      );
+      if (!hasRightNeighbor && rightEdgeX < 920) {
+        out.push({
+          depth: rightEdgeX + 2 + rwy + slot.h * 0.5,
+          draw: () =>
+            drawIsoBoxFlat(ctx, rightEdgeX - 1, rwy, 5, slot.h, 24, {
+              top: '#583821',
+              left: '#9D7B57',
+              right: '#694428',
+              stroke: INK,
+              lineWidth: 0.8,
+            }),
+        });
+      }
+    }
+  }
 
-  // 5. Grand Partition Wall separating Backstage & Front Dining Hall (split cleanly at room junctions)
+  // 5. Grand Partition Wall separating Backstage & Front Dining Hall (aligned symmetrically to the 3 open archways!)
   const divFrontBackSegs: Array<[number, number]> = [
-    [0, 196],
-    [246, 324],
-    [324, 378],
-    [434, 636],
-    [636, 652],
-    [712, 960],
+    [0, 192],
+    [240, 454],
+    [506, 718],
+    [770, 960],
   ];
   for (const [x1, x2] of divFrontBackSegs) {
     out.push({
@@ -2489,11 +2752,7 @@ export function collectIsoInteriorWallDepthItems(
           stroke: INK,
           lineWidth: 1.0,
         });
-        if (x2 <= 380) {
-          fillIsoWallFaceSouth(ctx, x1, -6, x2 - x1, 44, 0, 'wall_celadon_s');
-        } else {
-          fillIsoWallFaceSouth(ctx, x1, -6, x2 - x1, 44, 0, 'wall_wainscot_s');
-        }
+        fillIsoWallFaceSouth(ctx, x1, -6, x2 - x1, 44, 0, 'wall_wainscot_s');
         drawIsoQuadFlat(ctx, x1, -20, x2 - x1, 14, 44, '#54351F', INK, 1.0);
       },
     });
@@ -3137,7 +3396,8 @@ export function drawIsoSceneForegroundRimAndLights(
   timeSec: number,
   decorId: string,
   atmo?: SceneAtmosphere,
-  shopLevel = 1
+  shopLevel = 1,
+  useModularBackstage = false
 ) {
   const { lanternGlow } = computeAtmosphereWeights(atmo);
   const isSnow = atmo?.weather === 'SNOWY' || atmo?.season === 'WINTER';
@@ -3151,8 +3411,16 @@ export function drawIsoSceneForegroundRimAndLights(
     lineWidth: 1.05,
   };
 
-  // Clean architectural front cutaway low coping rims (split cleanly around the south entrance doorway!)
-  drawIsoBoxFlat(ctx, unifiedMaxX, unifiedMinY, 8, Math.abs(unifiedMinY), 11, rimColors);
+  // Clean architectural front cutaway low coping rims (ONLY border unlocked backstage wings!)
+  if (useModularBackstage) {
+    const backOuterMaxX = getBackstageOuterMaxX(shopLevel);
+    drawIsoBoxFlat(ctx, backOuterMaxX, unifiedMinY, 8, 360, 11, rimColors);
+    if (shopLevel >= 4) {
+      drawIsoBoxFlat(ctx, 960, unifiedMinY + 360, 8, Math.abs(unifiedMinY) - 360, 11, rimColors);
+    }
+  } else {
+    drawIsoBoxFlat(ctx, unifiedMaxX, unifiedMinY, 8, Math.abs(unifiedMinY), 11, rimColors);
+  }
   drawIsoBoxFlat(ctx, frontW, 0, 8, frontH, 11, rimColors);
   // Left segment of south rim up to gate opening
   const leftRimW = Math.max(8, entrance.gateLeftX + 14);
@@ -3164,8 +3432,14 @@ export function drawIsoSceneForegroundRimAndLights(
 
   // Subtle snow trim along outer north/west wall tops during Winter or Snowy weather
   if (isSnow) {
-    drawIsoQuadFlat(ctx, -14, unifiedMinY - 14, unifiedMaxX + 14, 14, 72.4, 'rgba(240, 250, 255, 0.85)');
-    drawIsoQuadFlat(ctx, -14, unifiedMinY - 14, 14, frontH - unifiedMinY + 14, 72.4, 'rgba(240, 250, 255, 0.82)');
+    const snowBackMaxX = useModularBackstage ? getBackstageOuterMaxX(shopLevel) : unifiedMaxX;
+    drawIsoQuadFlat(ctx, -14, unifiedMinY - 14, snowBackMaxX + 14, 14, 72.4, 'rgba(240, 250, 255, 0.85)');
+    if (useModularBackstage && shopLevel < 2) {
+      drawIsoQuadFlat(ctx, -14, unifiedMinY - 14, 14, 374, 72.4, 'rgba(240, 250, 255, 0.82)');
+      drawIsoQuadFlat(ctx, -14, -20, 14, frontH + 20, 72.4, 'rgba(240, 250, 255, 0.82)');
+    } else {
+      drawIsoQuadFlat(ctx, -14, unifiedMinY - 14, 14, frontH - unifiedMinY + 14, 72.4, 'rgba(240, 250, 255, 0.82)');
+    }
   }
 
   // Hand-painted interior decorative folding lacquer screens & corner kumquat planters scaling with Shop Level

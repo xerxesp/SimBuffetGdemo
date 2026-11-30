@@ -8,6 +8,7 @@ import {
 } from '../data/gameConfig';
 import { getRegimeDef, TECH_TREE_NODES } from '../data/policyAndTechConfig';
 import { awardPlayerXpFromCash, syncLegacyPlayerProgression } from './playerProgression';
+import { ensureBuildState } from './buildingSystem';
 import {
   ACHIEVEMENTS_CATALOG,
   CITY_RIVALS,
@@ -511,6 +512,7 @@ export function loadGameFromSlot(slotId: SaveSlotId): GameWorld | null {
       return sum + (node && !node.starterUnlocked ? node.pointCost : 0);
     }, 0);
     syncLegacyPlayerProgression(w, spentPts);
+    ensureBuildState(w);
 
     return w;
   } catch {

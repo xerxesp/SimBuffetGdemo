@@ -2,9 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
+  Building2,
   CalendarClock,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Circle,
+  Hammer,
   LayoutGrid,
   Moon,
   RotateCw,
@@ -12,11 +16,15 @@ import {
   ShieldAlert,
   Store,
   Sun,
-  TrendingUp,
+  Trash2,
   X,
 } from 'lucide-react';
 import { BackstageRoomDock } from './components/BackstageRoomDock';
-import { BusinessHubModal } from './components/BusinessHubModal';
+import {
+  ActiveBuildSelection,
+  BuildPaletteModal,
+  BuildPaletteTab,
+} from './components/BuildPaletteModal';
 import { CharacterSelectScreen } from './components/CharacterSelectScreen';
 import { DaySummaryModal } from './components/DaySummaryModal';
 import { EncyclopediaModal } from './components/EncyclopediaModal';
@@ -34,46 +42,59 @@ import { TopHud } from './components/TopHud';
 import { useMobileDevice } from './hooks/useMobileDevice';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import {
-  generateCandidatePool,
+  FRONT_FIXTURE_COSTS,
+  getBackstageOuterMaxX,
+  getBackstageUnlockedFootprints,
+} from './data/buildingConfig';
+import {
   getFrontHallBounds,
   getFrontHallEntranceLayout,
   STATIONS,
 } from './data/gameConfig';
 import { getBackstageRoomRect } from './data/policyAndTechConfig';
 import { getDaysUntilNextInspection, getNearFailureStatus } from './data/staffDialogueConfig';
-import { getWeatherDef } from './data/tycoonSystemsConfig';
 import { evaluateChapterObjectives, getCharacterDef, MAIN_CHAPTERS } from './data/storyConfig';
 import {
+  buildBackstageRoom,
+  buildFrontStall,
+  demolishBackstageRoom,
+  demolishFrontAtPoint,
+  demolishFrontStall,
+  ensureBuildState,
+  getDay1GuideChecklist,
+  placeFrontFixture,
+  validateBackstagePlacement,
+  validateDemolishAtPoint,
+  validateFrontPlacement,
+  validateStallPlacement,
+} from './engine/buildingSystem';
+import {
   BACKSTAGE_OFFSET_Y,
+  BuildPlacementPreview,
   getIsoMapMetrics,
   getIsoViewportTransform,
   renderUnifiedIsoCanvas,
   screenBufToUnifiedWorld,
 } from './engine/isoRenderer';
 import {
-  autoSlotPolicyCard,
   enterBackstageScene,
-  equipPolicyCard,
   exitBackstageToDiningHall,
   handleBackstageCanvasClick,
   moveBackstagePlayerByKeys,
-  purchaseDiningRegime,
-  startTechNodeResearch,
-  switchDiningRegime,
   tickBackstagePlayer,
   triggerSpecialStaffRecruitmentSideStory,
-  unequipPolicySlot,
   walkBackstagePlayerToFrontHall,
+  walkBackstagePlayerToSlot,
 } from './engine/policyAndTech';
 import { SceneCamera } from './engine/renderer';
 import {
   addAlert,
   addFloatingText,
-  cancelPendingFire,
   claimCurrentChapter,
   completeClosingAndSettle,
   createInitialWorld,
   finishBusinessDay,
+  finishConstructionWeek,
   fireStaff,
   formatClock,
   getClosingProgress,
@@ -90,35 +111,26 @@ import {
   walkPlayerToBackstage,
 } from './engine/simulation';
 import {
-  assignZoneToPad,
   confessOrProposeSpecialStaff,
   getAvailableSpecialStaffQuests,
-  getPadForBuffetZone,
   interactWithSpecialStaff,
   performFacilityAction,
   placeClosingProcurementOrder,
   postPartTimeJob,
   procureRawIngredients,
-  purchaseZonePad,
   resolveStoryChoice,
   spendTimeWithPartner,
   triggerFacilitySceneStory,
   triggerSpecialStaffQuest,
-  unlockBuffetZone,
 } from './engine/storyAndFacilities';
 import {
-  buyOrEquipDecorTheme,
-  computeCityLeaderboard,
   deleteSaveSlot,
-  launchMarketingCampaign,
   listSaveSlots,
   loadEncyclopedia,
   loadGameFromSlot,
   markOnboardingCompleted,
-  repayEmergencyLoan,
   saveGameToSlot,
   syncWorldToEncyclopedia,
-  takeEmergencyLoan,
 } from './engine/tycoonSystems';
 import { CarryItemType, CharacterId, GameWorld, SaveSlotId } from './types/game';
 import {
@@ -161,8 +173,8 @@ type QuickActionType = 'WELCOME' | 'BROTH' | 'RESTOCK' | 'CLEAR' | 'WASH' | 'SET
 type ActiveOverlay =
   | 'SETTINGS'
   | 'CONFIG'
+  | 'BUILD_PALETTE'
   | 'STORY'
-  | 'BUSINESS'
   | 'SAVE_LOAD'
   | 'ENCYCLOPEDIA'
   | 'SYSTEM_MENU'
@@ -175,6 +187,8 @@ const CARRY_LABEL: Record<CarryItemType, string> = {
   DIRTY_DISHES: '脏餐具',
   CLEAN_TABLEWARE: '消毒餐具',
   COOKED_PLATTER: '现烹熟食热菜',
+  RAW_MATERIAL: '后场原料',
+  BROTH_BASE: '锅底配料',
 };
 
 function loadBestRecord(): { bestDays: number; bestCash: number } {
@@ -485,7 +499,15 @@ export default function App() {
 
   const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>(null);
   const activeOverlayRef = useRef<ActiveOverlay>(null);
-  const [configInitialTab, setConfigInitialTab] = useState<ConfigTab>('POLICY');
+  const [configInitialTab, setConfigInitialTab] = useState<ConfigTab>('FRONT_BUILD');
+  const [buildPaletteTab, setBuildPaletteTab] = useState<BuildPaletteTab>('FIXTURES');
+  const [activeBuildSelection, setActiveBuildSelection] = useState<ActiveBuildSelection | null>(null);
+  const activeBuildSelectionRef = useRef<ActiveBuildSelection | null>(null);
+  activeBuildSelectionRef.current = activeBuildSelection;
+  const buildGhostPosRef = useRef<{ x: number; y: number; pinned: boolean } | null>(null);
+  const isDraggingGhostRef = useRef(false);
+  const lastBuildTapRef = useRef<{ time: number; clientX: number; clientY: number } | null>(null);
+  const [day1GuideCollapsed, setDay1GuideCollapsed] = useState(false);
   const [showChronicleDrawer, setShowChronicleDrawer] = useState(false);
   const [leftMenuOpen, setLeftMenuOpen] = useState(false);
   const leftMenuOpenRef = useRef(false);
@@ -634,7 +656,8 @@ export default function App() {
     (action: QuickActionType) => {
       const w = worldRef.current;
       if (!isActivePlayPhase(w.phase) || w.pendingStoryModal || activeOverlayRef.current) return;
-      if (w.activeScene === 'BACKSTAGE') {
+      const build = ensureBuildState(w);
+      if (action !== 'WASH' && action !== 'COOK' && w.activeScene === 'BACKSTAGE') {
         exitBackstageToDiningHall(w);
       }
 
@@ -644,12 +667,45 @@ export default function App() {
           handleCanvasClick(w, rec.x, rec.y);
           break;
         }
-        case 'RESTOCK':
-          handleCanvasClick(w, STATIONS.COLD_PREP.x, STATIONS.COLD_PREP.y);
+        case 'RESTOCK': {
+          const builtStalls = build.frontStalls.filter((s) => s.zoneId !== null);
+          const lowestStall = builtStalls
+            .map((s) => {
+              const cur = s.dishConfigs.reduce((a, d) => a + d.currentStock, 0);
+              const max = Math.max(1, s.dishConfigs.reduce((a, d) => a + d.targetStock, 0));
+              return { stall: s, ratio: cur / max };
+            })
+            .sort((a, b) => a.ratio - b.ratio)[0];
+          if (lowestStall) {
+            handleCanvasClick(
+              w,
+              lowestStall.stall.x + lowestStall.stall.w * 0.5,
+              lowestStall.stall.y + lowestStall.stall.h * 0.5
+            );
+          } else {
+            addFloatingText(w, w.player.x, w.player.y - 24, '前场尚未建造档口，请先在建造中心建档口', '#FBBF24', 12);
+          }
           break;
-        case 'BROTH':
-          handleCanvasClick(w, STATIONS.BROTH_KITCHEN.x, STATIONS.BROTH_KITCHEN.y);
+        }
+        case 'BROTH': {
+          const orderingTable = w.tables.find((t) => t.status === 'ORDERING_BROTH');
+          if (orderingTable) {
+            handleCanvasClick(w, orderingTable.x, orderingTable.y);
+          } else {
+            const waitingTable = w.tables.find((t) => t.status === 'WAITING_BROTH');
+            if (waitingTable) {
+              handleCanvasClick(w, waitingTable.x, waitingTable.y);
+            } else {
+              const preppingTable = w.tables.find((t) => t.status === 'PREPPING_BROTH');
+              if (preppingTable) {
+                handleCanvasClick(w, preppingTable.x, preppingTable.y);
+              } else {
+                addFloatingText(w, w.player.x, w.player.y - 24, '当前暂无待点单或待上锅底', '#94A3B8', 12);
+              }
+            }
+          }
           break;
+        }
         case 'CLEAR': {
           const dirty = w.tables
             .filter((t) => t.status === 'DIRTY')
@@ -661,25 +717,39 @@ export default function App() {
           }
           break;
         }
-        case 'WASH':
-          handleCanvasClick(w, STATIONS.SINK.x, STATIONS.SINK.y);
+        case 'WASH': {
+          if (w.activeScene !== 'BACKSTAGE') {
+            enterBackstageScene(w, 'dish_washroom');
+          }
+          performFacilityAction(w, 'dish_washroom');
           break;
+        }
         case 'SET': {
-          const needy = w.tables.find((t) => t.status === 'NEEDS_TABLEWARE');
-          if (needy) {
-            handleCanvasClick(w, needy.x, needy.y);
+          const ster = [...build.frontFixtures]
+            .filter((f) => f.kind === 'STERILIZER')
+            .sort((a, b) => a.stock - b.stock)[0];
+          if (ster && ster.stock < ster.maxStock) {
+            handleCanvasClick(w, ster.x, ster.y);
           } else {
-            addFloatingText(w, w.player.x, w.player.y - 24, '所有空桌均已摆好餐具', '#B6C7DC', 12);
+            const needy = w.tables.find((t) => t.status === 'NEEDS_TABLEWARE');
+            if (needy) {
+              handleCanvasClick(w, needy.x, needy.y);
+            } else {
+              addFloatingText(w, w.player.x, w.player.y - 24, '消毒柜与餐桌餐具均充足', '#B6C7DC', 12);
+            }
           }
           break;
         }
         case 'COOK': {
-          const cookedPad = getPadForBuffetZone(w, 'cooked_hot');
-          if (cookedPad) {
-            handleCanvasClick(w, cookedPad.x + cookedPad.w * 0.5, cookedPad.y + cookedPad.h * 0.5);
+          const hasHotKitchen = build.backstageSlots.some((s) => s.roomKind === 'hot_kitchen');
+          if (hasHotKitchen) {
+            if (w.activeScene !== 'BACKSTAGE') {
+              enterBackstageScene(w, 'hot_kitchen');
+            }
+            performFacilityAction(w, 'hot_kitchen');
           } else {
-            addFloatingText(w, w.player.x, w.player.y - 24, '尚未在前厅布置熟食区', '#FBBF24', 12);
-            setConfigInitialTab('ZONES');
+            addFloatingText(w, w.player.x, w.player.y - 24, '请先在后场建造「热厨出品间」', '#FBBF24', 12);
+            setConfigInitialTab('BACKSTAGE_BUILD');
             setActiveOverlay('CONFIG');
           }
           break;
@@ -696,6 +766,13 @@ export default function App() {
       const key = e.key.toLowerCase();
 
       if (key === 'escape') {
+        if (activeBuildSelectionRef.current) {
+          sound.playClick();
+          buildGhostPosRef.current = null;
+          isDraggingGhostRef.current = false;
+          setActiveBuildSelection(null);
+          return;
+        }
         if (activeOverlayRef.current) {
           setActiveOverlay(null);
           return;
@@ -731,8 +808,8 @@ export default function App() {
           e.preventDefault();
           const res = interactNearestStation(worldRef.current);
           if (res === 'OPEN_ZONE_CONFIG') {
-            setConfigInitialTab('ZONES');
-            setActiveOverlay('CONFIG');
+            setBuildPaletteTab('STALLS');
+            setActiveOverlay('BUILD_PALETTE');
           }
           forceUiSync();
         }
@@ -753,17 +830,22 @@ export default function App() {
       } else if (key === 'c' && activePhase && !worldRef.current.pendingStoryModal) {
         sound.playClick();
         keysPressedRef.current.clear();
+        buildGhostPosRef.current = null;
+        setActiveBuildSelection(null);
         if (worldRef.current.onboardingStep < 2) {
           worldRef.current.onboardingStep = 2;
         }
-        setConfigInitialTab('POLICY');
+        setConfigInitialTab('FRONT_BUILD');
         setActiveOverlay('CONFIG');
-      } else if (key === 'b' && activePhase && !worldRef.current.pendingStoryModal) {
+      } else if (key === 'b' && activePhase && worldRef.current.phase === 'PREP' && !worldRef.current.pendingStoryModal) {
         sound.playClick();
         keysPressedRef.current.clear();
-        setActiveOverlay('BUSINESS');
+        setBuildPaletteTab(worldRef.current.activeScene === 'BACKSTAGE' ? 'BACKSTAGE' : 'FIXTURES');
+        setActiveOverlay('BUILD_PALETTE');
       } else if (key === 'm' && activePhase && !worldRef.current.pendingStoryModal) {
         keysPressedRef.current.clear();
+        buildGhostPosRef.current = null;
+        setActiveBuildSelection(null);
         if (worldRef.current.activeScene === 'BACKSTAGE') {
           exitBackstageToDiningHall(worldRef.current);
           cameraRef.current = {
@@ -790,16 +872,6 @@ export default function App() {
         } else if (w.phase === 'PAUSED') {
           w.phase = w.pausedFromPhase;
           forceUiSync();
-        }
-      } else if (key === 'escape') {
-        const w = worldRef.current;
-        if (w.pendingStoryModal) {
-          w.pendingStoryModal = null;
-          forceUiSync();
-        } else if (isActivePlayPhase(w.phase) || w.phase === 'PAUSED') {
-          sound.playTabSwitch();
-          keysPressedRef.current.clear();
-          setActiveOverlay('SYSTEM_MENU');
         }
       }
     };
@@ -855,7 +927,7 @@ export default function App() {
           if (crossedFront) {
             const res = handleCanvasClick(world, crossedFront.x, crossedFront.y);
             if (res === 'OPEN_ZONE_CONFIG') {
-              setConfigInitialTab('ZONES');
+              setConfigInitialTab('FRONT_BUILD');
               setActiveOverlay('CONFIG');
             }
           }
@@ -920,6 +992,69 @@ export default function App() {
             canvas.height = backing.height;
           }
           ctx.setTransform(1, 0, 0, 1, 0, 0);
+          let buildPreview: BuildPlacementPreview | null = null;
+          const sel = activeBuildSelectionRef.current;
+          const ghostPos = buildGhostPosRef.current;
+          const samplePos = ghostPos ? { x: ghostPos.x, y: ghostPos.y } : hoverPosRef.current;
+          if (sel && samplePos && world.phase === 'PREP') {
+            if (sel.category === 'FIXTURE') {
+              const check = validateFrontPlacement(world, sel.fixtureKind, samplePos.x, samplePos.y);
+              buildPreview = {
+                category: 'FIXTURE',
+                fixtureKind: sel.fixtureKind,
+                wx: check.snappedX,
+                wy: check.snappedY,
+                w: sel.fixtureKind === 'TABLE' ? 88 : 54,
+                d: sel.fixtureKind === 'TABLE' ? 76 : 42,
+                valid: check.ok && world.cash >= sel.cost,
+                pinned: Boolean(ghostPos?.pinned),
+                label: sel.label,
+              };
+            } else if (sel.category === 'STALL') {
+              const check = validateStallPlacement(world, sel.stallZoneId, samplePos.x, samplePos.y);
+              buildPreview = {
+                category: 'STALL',
+                stallZoneId: sel.stallZoneId,
+                wx: check.wx,
+                wy: check.wy,
+                w: check.w,
+                d: check.h,
+                valid: check.ok,
+                pinned: Boolean(ghostPos?.pinned),
+                label: sel.label,
+              };
+            } else if (sel.category === 'BACKSTAGE_ROOM') {
+              const check = validateBackstagePlacement(
+                world,
+                sel.roomKind,
+                samplePos.x,
+                samplePos.y - BACKSTAGE_OFFSET_Y
+              );
+              buildPreview = {
+                category: 'BACKSTAGE_ROOM',
+                roomKind: sel.roomKind,
+                wx: check.wx,
+                wy: check.wy,
+                w: check.w,
+                d: check.h,
+                valid: check.ok,
+                pinned: Boolean(ghostPos?.pinned),
+                label: sel.label,
+              };
+            } else {
+              const check = validateDemolishAtPoint(world, samplePos.x, samplePos.y);
+              buildPreview = {
+                category: 'DEMOLISH',
+                wx: check.wx,
+                wy: check.wy,
+                w: check.w,
+                d: check.h,
+                valid: check.ok,
+                pinned: Boolean(ghostPos?.pinned),
+                label: check.label,
+              };
+            }
+          }
           renderUnifiedIsoCanvas(
             ctx,
             world,
@@ -927,7 +1062,8 @@ export default function App() {
             hoverPosRef.current,
             canvas.width,
             canvas.height,
-            cameraRef.current
+            cameraRef.current,
+            buildPreview
           );
         }
       }
@@ -1072,16 +1208,118 @@ export default function App() {
     []
   );
 
+  const confirmActiveBuildAtWorldPoint = useCallback(
+    (wx: number, wy: number) => {
+      const sel = activeBuildSelectionRef.current;
+      const w = worldRef.current;
+      if (!sel || w.phase !== 'PREP') return false;
+      let built = false;
+      if (sel.category === 'FIXTURE') {
+        built = placeFrontFixture(w, sel.fixtureKind, wx, wy);
+      } else if (sel.category === 'STALL') {
+        const check = validateStallPlacement(w, sel.stallZoneId, wx, wy);
+        if (check.ok && check.padId) {
+          built = buildFrontStall(w, check.padId, sel.stallZoneId);
+        } else {
+          addAlert(w, check.reason ?? '请拖至前场空档口位后双击确认！', 'warning');
+          sound.playPenalty();
+        }
+      } else if (sel.category === 'BACKSTAGE_ROOM') {
+        const check = validateBackstagePlacement(w, sel.roomKind, wx, wy - BACKSTAGE_OFFSET_Y);
+        if (check.ok && check.slotId) {
+          built = buildBackstageRoom(w, check.slotId, sel.roomKind);
+        } else {
+          addAlert(w, check.reason ?? '请拖至后场已解锁空房位后双击确认！', 'warning');
+          sound.playPenalty();
+        }
+      } else {
+        const check = validateDemolishAtPoint(w, wx, wy);
+        if (check.ok && check.targetType && check.targetId) {
+          if (check.targetType === 'BACKSTAGE_ROOM') {
+            built = demolishBackstageRoom(w, check.targetId);
+          } else if (check.targetType === 'STALL') {
+            built = demolishFrontStall(w, check.targetId);
+          } else {
+            built = demolishFrontAtPoint(w, check.wx, check.wy);
+          }
+        } else {
+          addAlert(w, '请将拆除框移至已建建筑上再双击确认！', 'warning');
+          sound.playPenalty();
+        }
+      }
+      if (built) {
+        buildGhostPosRef.current = null;
+      }
+      forceUiSync();
+      return built;
+    },
+    [forceUiSync]
+  );
+
   const dispatchCanvasTapAtClientPoint = useCallback(
     (canvas: HTMLCanvasElement, clientX: number, clientY: number) => {
       if (activeOverlayRef.current || showOnboardingIntroRef.current) return;
       const pt = clientPointToUnifiedWorld(canvas, clientX, clientY);
       const w = worldRef.current;
       const frontBounds = getFrontHallBounds(w.shopLevel);
+      const build = ensureBuildState(w);
+
+      // Translucent drag-to-place mode: single click/tap pins preview; double tap confirms!
+      const sel = activeBuildSelectionRef.current;
+      if (sel && w.phase === 'PREP') {
+        const now = performance.now();
+        const prev = lastBuildTapRef.current;
+        if (
+          prev &&
+          now - prev.time < 380 &&
+          Math.hypot(clientX - prev.clientX, clientY - prev.clientY) <= 44
+        ) {
+          lastBuildTapRef.current = null;
+          confirmActiveBuildAtWorldPoint(pt.x, pt.y);
+          return;
+        }
+        lastBuildTapRef.current = { time: now, clientX, clientY };
+        buildGhostPosRef.current = { x: pt.x, y: pt.y, pinned: true };
+        sound.playClick();
+        forceUiSync();
+        return;
+      }
 
       // Unified Grand Map: Backstage Wing sits seamlessly at wy < -12; Expanded Front Hall at wy >= -12
-      if (pt.y < -12 && pt.y >= BACKSTAGE_OFFSET_Y - 24 && pt.x >= -20 && pt.x <= 980) {
+      const backOuterMaxX = getBackstageOuterMaxX(w.shopLevel);
+      if (pt.y < -12 && pt.y >= BACKSTAGE_OFFSET_Y - 24 && pt.x >= -20 && pt.x <= backOuterMaxX + 20) {
         const localY = pt.y - BACKSTAGE_OFFSET_Y;
+        // Ignore clicks on hidden/locked backstage void areas
+        const unlockedFootprints = getBackstageUnlockedFootprints(w.shopLevel);
+        const insideUnlocked = unlockedFootprints.some(
+          (fp) =>
+            pt.x >= fp.x - 10 &&
+            pt.x <= fp.x + fp.w + 10 &&
+            localY >= fp.y - 10 &&
+            localY <= fp.y + fp.h + 14
+        );
+        if (!insideUnlocked) {
+          return;
+        }
+        // Clicking an unlocked empty backstage '+' slot during PREP opens Build Palette directly on Backstage tab
+        if (w.phase === 'PREP') {
+          const clickedEmptySlot = build.backstageSlots.find(
+            (s) =>
+              s.minShopLevel <= w.shopLevel &&
+              s.roomKind === null &&
+              pt.x >= s.x &&
+              pt.x <= s.x + s.w &&
+              localY >= s.y &&
+              localY <= s.y + s.h
+          );
+          if (clickedEmptySlot) {
+            sound.playClick();
+            setBuildPaletteTab('BACKSTAGE');
+            setActiveOverlay('BUILD_PALETTE');
+            forceUiSync();
+            return;
+          }
+        }
         if (w.activeScene !== 'BACKSTAGE') {
           walkPlayerToBackstage(w, pt.x, localY);
         } else {
@@ -1093,19 +1331,38 @@ export default function App() {
         pt.x >= -20 &&
         pt.x <= frontBounds.width + 24
       ) {
+        // Clicking an unlocked empty front stall '+' pad during PREP opens Build Palette directly on Stalls tab
+        if (w.phase === 'PREP') {
+          const clickedEmptyStall = build.frontStalls.find(
+            (st) =>
+              st.minShopLevel <= w.shopLevel &&
+              st.zoneId === null &&
+              pt.x >= st.x &&
+              pt.x <= st.x + st.w &&
+              pt.y >= st.y &&
+              pt.y <= st.y + st.h
+          );
+          if (clickedEmptyStall) {
+            sound.playClick();
+            setBuildPaletteTab('STALLS');
+            setActiveOverlay('BUILD_PALETTE');
+            forceUiSync();
+            return;
+          }
+        }
         if (w.activeScene !== 'DINING_HALL') {
           walkBackstagePlayerToFrontHall(w, pt.x, pt.y);
         } else {
           const res = handleCanvasClick(w, pt.x, pt.y);
           if (res === 'OPEN_ZONE_CONFIG') {
-            setConfigInitialTab('ZONES');
+            setConfigInitialTab('FRONT_BUILD');
             setActiveOverlay('CONFIG');
           }
         }
       }
       forceUiSync();
     },
-    [clientPointToUnifiedWorld, forceUiSync]
+    [clientPointToUnifiedWorld, confirmActiveBuildAtWorldPoint, forceUiSync]
   );
 
   // Full multi-touch gesture engine for Android, Huawei HarmonyOS/EMUI, and Apple iOS
@@ -1241,6 +1498,13 @@ export default function App() {
           moved = true;
         }
         if (moved) {
+          // When a building is selected in PREP, 1-finger drag drags the translucent building preview directly!
+          if (activeBuildSelectionRef.current && worldRef.current.phase === 'PREP') {
+            const pt = clientPointToUnifiedWorld(canvas, t.clientX, t.clientY);
+            hoverPosRef.current = pt;
+            buildGhostPosRef.current = { x: pt.x, y: pt.y, pinned: true };
+            return;
+          }
           const vt = getIsoViewportTransform(
             canvas.width,
             canvas.height,
@@ -1315,6 +1579,14 @@ export default function App() {
       setLeftMenuOpen(false);
       setShowChronicleDrawer(false);
     }
+    // Left-mouse drag while placing a building smoothly drags the translucent ghost across the map
+    if (e.button === 0 && activeBuildSelectionRef.current && worldRef.current.phase === 'PREP') {
+      isDraggingGhostRef.current = true;
+      const pt = toCanvasCoords(e);
+      hoverPosRef.current = pt;
+      buildGhostPosRef.current = { x: pt.x, y: pt.y, pinned: true };
+      return;
+    }
     // Middle-mouse or right-mouse drag to pan across the unified isometric grand map
     if (e.button === 1 || e.button === 2) {
       e.preventDefault();
@@ -1330,6 +1602,7 @@ export default function App() {
 
   const onCanvasMouseUp = () => {
     panDragRef.current = null;
+    isDraggingGhostRef.current = false;
   };
 
   const onCanvasMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -1359,11 +1632,22 @@ export default function App() {
       }
       return;
     }
-    hoverPosRef.current = toCanvasCoords(e);
+    const pt = toCanvasCoords(e);
+    hoverPosRef.current = pt;
+    if (activeBuildSelectionRef.current && worldRef.current.phase === 'PREP') {
+      if (isDraggingGhostRef.current || !buildGhostPosRef.current?.pinned) {
+        buildGhostPosRef.current = {
+          x: pt.x,
+          y: pt.y,
+          pinned: isDraggingGhostRef.current,
+        };
+      }
+    }
   };
 
   const onCanvasMouseLeave = () => {
     panDragRef.current = null;
+    isDraggingGhostRef.current = false;
     hoverPosRef.current = null;
   };
 
@@ -1371,6 +1655,14 @@ export default function App() {
     // Ignore delayed synthetic browser click right after a handled touch tap
     if (performance.now() - lastTouchTapAtRef.current < 450) return;
     dispatchCanvasTapAtClientPoint(e.currentTarget, e.clientX, e.clientY);
+  };
+
+  const onCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (activeOverlayRef.current || showOnboardingIntroRef.current) return;
+    if (!activeBuildSelectionRef.current || worldRef.current.phase !== 'PREP') return;
+    lastBuildTapRef.current = null;
+    const pt = toCanvasCoords(e);
+    confirmActiveBuildAtWorldPoint(pt.x, pt.y);
   };
 
   const handleEnterCharacterSelect = () => {
@@ -1456,10 +1748,20 @@ export default function App() {
 
   const handleOpenShop = () => {
     setActiveOverlay(null);
+    buildGhostPosRef.current = null;
+    setActiveBuildSelection(null);
     openShopForBusiness(worldRef.current);
     if (worldRef.current.onboardingStep < 3) {
       worldRef.current.onboardingStep = 3;
     }
+    forceUiSync();
+  };
+
+  const handleFinishConstructionWeek = () => {
+    setActiveOverlay(null);
+    buildGhostPosRef.current = null;
+    setActiveBuildSelection(null);
+    finishConstructionWeek(worldRef.current);
     forceUiSync();
   };
 
@@ -1510,6 +1812,8 @@ export default function App() {
   const handleOpenOverlay = (overlay: ActiveOverlay, tab?: ConfigTab) => {
     sound.playTabSwitch();
     keysPressedRef.current.clear();
+    buildGhostPosRef.current = null;
+    setActiveBuildSelection(null);
     setLeftMenuOpen(false);
     setShowChronicleDrawer(false);
     if (tab) setConfigInitialTab(tab);
@@ -1523,25 +1827,6 @@ export default function App() {
       refreshPersistentData();
     }
     setActiveOverlay(overlay);
-  };
-
-  const handleRefreshCandidates = () => {
-    const w = worldRef.current;
-    if (w.phase !== 'PREP') {
-      addAlert(w, '刷新人才招募榜仅限在「开店前准备」阶段操作。', 'warning');
-      forceUiSync();
-      return;
-    }
-    if (w.cash < 40) {
-      addAlert(w, '资金不足 ¥40，无法刷新人才市场。', 'warning');
-      forceUiSync();
-      return;
-    }
-    w.cash -= 40;
-    w.candidates = generateCandidatePool(w.shopLevel, w.unlockedZones);
-    sound.playClick();
-    addAlert(w, '已花费 ¥40 刷新招聘人才池。', 'info');
-    forceUiSync();
   };
 
   const handleClaimChapter = () => {
@@ -1656,11 +1941,22 @@ export default function App() {
   }
 
   const charDef = getCharacterDef(world.characterId);
+  const build = ensureBuildState(world);
+  const day1Checklist = world.day === 1 ? getDay1GuideChecklist(world) : [];
+  const day1DoneCount = day1Checklist.filter((c) => c.done).length;
   const readyTablesCount = world.tables.filter((t) => t.status === 'READY').length;
+  const orderingBrothCount = world.tables.filter((t) => t.status === 'ORDERING_BROTH').length;
   const waitingBrothCount = world.tables.filter((t) => t.status === 'WAITING_BROTH').length;
-  const lowBuffetCount = world.buffetSlots.filter((s) => s.stock <= 2).length;
+  const builtStallsList = build.frontStalls.filter((s) => s.zoneId !== null);
+  const lowBuffetCount = builtStallsList.filter((s) => {
+    const cur = s.dishConfigs.reduce((a, d) => a + d.currentStock, 0);
+    return cur <= 2;
+  }).length;
   const dirtyTablesCount = world.tables.filter((t) => t.status === 'DIRTY').length;
-  const needsTablewareCount = world.tables.filter((t) => t.status === 'NEEDS_TABLEWARE').length;
+  const lowSterilizerCount = build.frontFixtures.filter(
+    (f) => f.kind === 'STERILIZER' && f.stock <= 4
+  ).length;
+  const totalRawStock = Object.values(build.rawMaterials).reduce((a, b) => a + b, 0);
 
   const effectivePhase = world.phase === 'PAUSED' ? world.pausedFromPhase : world.phase;
   const closingProg = effectivePhase === 'CLOSING' ? getClosingProgress(world) : null;
@@ -1668,23 +1964,23 @@ export default function App() {
   const chapterEval = evaluateChapterObjectives(world);
   const canClaimChapter = !world.mainStoryCompleted && chapterEval.allDone;
   const availableStaffQuests = getAvailableSpecialStaffQuests(world);
-  const lowWarehouseDishesCount = world.buffetSlots.filter(
-    (s) => (world.warehouseStock[s.itemId] ?? 0) <= 8
-  ).length;
+  const lowWarehouseDishesCount = totalRawStock < 15 ? 1 : 0;
   const backstageUrgent =
     availableStaffQuests.length > 0 ||
-    world.restroomCleanliness < 50 ||
-    world.equipmentHealth < 50 ||
-    world.rawIngredients < 8 ||
-    (effectivePhase === 'CLOSING' && lowWarehouseDishesCount > 0);
+    build.powerOutage ||
+    build.waterOutage ||
+    build.dishwashOverloaded ||
+    build.unhousedStaffCount > 0 ||
+    totalRawStock < 10;
 
   const dayProgress = Math.max(0, Math.min(1, world.dayTime / Math.max(1, world.dayDuration)));
   const orbCircumference = 2 * Math.PI * 52;
   const clockText = formatClock(world.dayTime, world.dayDuration, effectivePhase);
   const nearFailure = getNearFailureStatus(world);
   const daysToInspection = getDaysUntilNextInspection(world);
-  const cityRanking = computeCityLeaderboard(world);
-  const todayWeatherDef = getWeatherDef(world.weather);
+  const isConstructionClosure =
+    effectivePhase === 'PREP' &&
+    (build.closedForConstructionThisWeek || build.expansionWeeksRemaining > 0);
 
   const hotbarItems: Array<{
     keyNum: string;
@@ -1710,16 +2006,16 @@ export default function App() {
     {
       keyNum: '2',
       action: 'BROTH',
-      label: '端锅上桌',
-      sub: `待上 ${waitingBrothCount} 桌`,
+      label: '记锅上锅',
+      sub: `点${orderingBrothCount} · 待上${waitingBrothCount}`,
       accent: '#FB923C',
-      urgent: waitingBrothCount > 0,
+      urgent: orderingBrothCount > 0 || waitingBrothCount > 0,
     },
     {
       keyNum: '3',
       action: 'RESTOCK',
-      label: '冰台补菜',
-      sub: `低存 ${lowBuffetCount} 格`,
+      label: '档口补货',
+      sub: `档${builtStallsList.length} · 低存${lowBuffetCount}`,
       accent: '#5EEAD4',
       urgent: lowBuffetCount > 0,
     },
@@ -1734,26 +2030,26 @@ export default function App() {
     {
       keyNum: '5',
       action: 'WASH',
-      label: '洗碗清洗',
-      sub: `待洗 ${world.dirtyDishes} 套`,
+      label: '洗消间洗碗',
+      sub: `待洗 ${world.dirtyDishes}/${build.dishwashCapacity}`,
       accent: '#C4B5FD',
-      urgent: world.dirtyDishes >= (effectivePhase === 'CLOSING' ? 1 : 3),
+      urgent: build.dishwashOverloaded || world.dirtyDishes >= (effectivePhase === 'CLOSING' ? 1 : 4),
     },
     {
       keyNum: '6',
       action: 'SET',
-      label: '摆放餐具',
-      sub: `缺台 ${needsTablewareCount} · 净${world.cleanDishes}`,
+      label: '补消毒柜',
+      sub: `净盘${world.cleanDishes} · 低柜${lowSterilizerCount}`,
       accent: '#86EFAC',
-      urgent: needsTablewareCount > 0 && world.cleanDishes > 0,
+      urgent: lowSterilizerCount > 0 && world.cleanDishes > 0,
     },
     {
       keyNum: '7',
       action: 'COOK',
-      label: '烹制熟食',
-      sub: `熟${world.cookedStock}/${world.cookedMaxStock} · 料${world.rawIngredients}`,
+      label: '热厨出品',
+      sub: `熟${world.cookedStock} · 原材${totalRawStock}`,
       accent: '#FDBA74',
-      urgent: world.cookedStock <= 2,
+      urgent: build.backstageSlots.some((s) => s.roomKind === 'hot_kitchen') && world.cookedStock <= 2,
     },
   ];
 
@@ -1782,8 +2078,8 @@ export default function App() {
   const hasLeftMenuNotice =
     spotlightConfigBtn ||
     canClaimChapter ||
-    Boolean(world.activeRivalEvent) ||
-    world.upgradePoints > 0;
+    build.powerOutage ||
+    build.waterOutage;
 
   return (
     <div className="relative h-[100dvh] w-screen overflow-hidden bg-[#0c1718] text-[#F7EFE2]">
@@ -1810,8 +2106,11 @@ export default function App() {
               onMouseMove={onCanvasMouseMove}
               onMouseLeave={onCanvasMouseLeave}
               onClick={onCanvasClick}
+              onDoubleClick={onCanvasDoubleClick}
               onContextMenu={(e) => e.preventDefault()}
-              className="touch-canvas w-full h-full block cursor-pointer"
+              className={`touch-canvas w-full h-full block ${
+                activeBuildSelection ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+              }`}
             />
           </div>
         </div>
@@ -1845,7 +2144,7 @@ export default function App() {
           onOpenEncyclopedia={() => handleOpenOverlay('ENCYCLOPEDIA')}
           onOpenSettings={() => handleOpenOverlay('SETTINGS')}
           onOpenStory={() => handleOpenOverlay('STORY')}
-          onOpenTechTree={() => handleOpenOverlay('CONFIG', 'TECH_TREE')}
+          onOpenTechTree={() => handleOpenOverlay('CONFIG', 'EXPAND')}
           onOpenSystemMenu={() => handleOpenOverlay('SYSTEM_MENU')}
         />
 
@@ -1875,7 +2174,7 @@ export default function App() {
               });
             }}
             aria-expanded={leftMenuOpen}
-            title={leftMenuOpen ? '收起掌柜功能菜单' : '点击展开门店配置、主线见闻、商战经营与堂口记事'}
+            title={leftMenuOpen ? '收起掌柜功能菜单' : '点击展开门店建造规划、主线见闻与堂口记事'}
             className={`pointer-events-auto hud-float backdrop-blur-md h-10 pl-1.5 pr-3 rounded-full inline-flex items-center gap-2 cursor-pointer transition-all ${
               spotlightConfigBtn
                 ? 'border-[#FDE047] ring-2 ring-[#FDE047]/75 shadow-[0_0_20px_rgba(253,224,71,0.5)]'
@@ -1906,14 +2205,10 @@ export default function App() {
               </span>
             )}
             {!spotlightConfigBtn &&
-              (canClaimChapter || world.activeRivalEvent || world.upgradePoints > 0) &&
+              (canClaimChapter || build.powerOutage || build.waterOutage) &&
               !leftMenuOpen && (
                 <span className="text-[10px] font-bold text-[#F6DA8D] font-mono-num whitespace-nowrap">
-                  {world.activeRivalEvent
-                    ? '挑衅'
-                    : world.upgradePoints > 0
-                      ? `天赋+${world.upgradePoints}点`
-                      : '可领'}
+                  {build.powerOutage ? '断电' : build.waterOutage ? '停水' : '可领'}
                 </span>
               )}
             <ChevronDown
@@ -1927,26 +2222,21 @@ export default function App() {
           {leftMenuOpen && (
             <div className="pointer-events-auto flex flex-col sm:flex-row items-start gap-2 max-h-[calc(100dvh-160px)] overflow-y-auto no-scrollbar">
               <div className="hud-float backdrop-blur-md rounded-xl p-2 w-[min(276px,calc(100vw-24px))] flex flex-col gap-1.5 shadow-[0_18px_42px_rgba(0,0,0,0.68)] shrink-0">
-                {/* 1. Store Configuration */}
+                {/* 1. Store Build & Configuration */}
                 <button
-                  onClick={() =>
-                    handleOpenOverlay(
-                      'CONFIG',
-                      effectivePhase !== 'PREP' && world.upgradePoints > 0 ? 'TECH_TREE' : 'POLICY'
-                    )
-                  }
-                  title="打开门店配置中心：店面类型切换、菜单策略卡、天赋发展树、雇员团队 (快捷键 C)"
+                  onClick={() => handleOpenOverlay('CONFIG', 'FRONT_BUILD')}
+                  title="打开建造与经营规划中心：前场档口/餐桌、后场房间/物流、档口菜品研发、雇员与扩建 (快捷键 C)"
                   className={`w-full px-2.5 py-2 rounded-lg border flex items-center gap-2.5 text-left cursor-pointer transition-colors ${
                     spotlightConfigBtn
                       ? 'bg-[#3b2314]/88 border-[#FDE047] ring-1 ring-[#FDE047]/70'
-                      : effectivePhase === 'PREP' || world.upgradePoints > 0
+                      : effectivePhase === 'PREP'
                         ? 'bg-[#2a1911]/72 border-[#d9b060]/65 hover:bg-[#382217]/90 hover:border-[#f0cf80]'
                         : 'bg-[#1f130d]/65 border-[#6b472b]/65 hover:bg-[#2d1c13]/85 hover:border-[#d9b060]/80'
                   }`}
                 >
                   <span
                     className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                      effectivePhase === 'PREP' || world.upgradePoints > 0
+                      effectivePhase === 'PREP'
                         ? 'civ-medallion-gold'
                         : 'civ-medallion text-[#E8C97A]'
                     }`}
@@ -1955,28 +2245,16 @@ export default function App() {
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 whitespace-nowrap">
-                      <span className="font-display font-bold text-xs text-[#FFF6E5]">门店配置</span>
+                      <span className="font-display font-bold text-xs text-[#FFF6E5]">建造与门店配置</span>
                       <span className="font-mono-num text-[10px] text-[#C5AE92]">[C]</span>
-                      {spotlightConfigBtn ? (
+                      {spotlightConfigBtn && (
                         <span className="text-[10px] font-bold text-[#211208] bg-[#FDE047] px-1.5 py-0.5 rounded">
-                          指引 · 点此筹备
+                          指引
                         </span>
-                      ) : world.upgradePoints > 0 ? (
-                        <span className="text-[10px] font-bold font-mono-num text-[#211208] bg-[#E8C97A] px-1.5 py-0.5 rounded">
-                          {world.upgradePoints}点可用
-                        </span>
-                      ) : null}
+                      )}
                     </div>
                     <div className="text-[11px] font-mono-num text-[#E8C97A] truncate mt-0.5">
-                      {world.upgradePoints > 0
-                        ? `天赋树待加点 (${world.upgradePoints}点) · 店面与菜单`
-                        : effectivePhase === 'PREP'
-                          ? world.pendingOrders.length > 0
-                            ? `店面·菜品·天赋树 · 排期${world.pendingOrders.length}`
-                            : '店面类型 · 菜单卡 · 天赋树'
-                          : world.pendingOrders.length > 0
-                            ? `在办排期 ${world.pendingOrders.length} 项`
-                            : '菜单配置 · 天赋树加点'}
+                      前场建造 · 后场房间 · 研发 · 扩建
                     </div>
                   </div>
                 </button>
@@ -2013,40 +2291,6 @@ export default function App() {
                       {world.mainStoryCompleted
                         ? '无尽传奇 · 可重温结局'
                         : `第${world.mainChapter}/${MAIN_CHAPTERS.length}章 · ${chapterDef.title.replace(/^第.+?章\s*·\s*/, '')}`}
-                    </div>
-                  </div>
-                </button>
-
-                {/* 3. Business Hub */}
-                <button
-                  onClick={() => handleOpenOverlay('BUSINESS')}
-                  title="打开商战经营总台：营销推广、小微贷款、前厅装潢定制、全城榜单与7日复盘报表 (快捷键 B)"
-                  className={`w-full px-2.5 py-2 rounded-lg border flex items-center gap-2.5 text-left cursor-pointer transition-colors ${
-                    world.activeRivalEvent
-                      ? 'bg-[#2f1414]/82 border-[#f87171]/80 hover:bg-[#3d1919]/92'
-                      : 'bg-[#1f130d]/65 border-[#6b472b]/65 hover:bg-[#2d1c13]/85 hover:border-[#d9b060]/80'
-                  }`}
-                >
-                  <span
-                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
-                      world.activeRivalEvent || world.holiday !== 'NONE'
-                        ? 'civ-medallion-gold'
-                        : 'civ-medallion text-[#6EE7B7]'
-                    }`}
-                  >
-                    <TrendingUp className="w-4 h-4" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 whitespace-nowrap">
-                      <span className="font-display font-bold text-xs text-[#FFF6E5]">商战经营</span>
-                      <span className="font-mono-num text-[10px] text-[#C5AE92]">[B]</span>
-                    </div>
-                    <div className="text-[11px] font-mono-num text-[#86EFAC] truncate mt-0.5">
-                      {world.activeRivalEvent
-                        ? `⚔ 对手挑衅 · 全城#${cityRanking.playerRank}`
-                        : world.activeMarketing
-                          ? `推广中 · 全城#${cityRanking.playerRank}`
-                          : `全城#${cityRanking.playerRank} · ${todayWeatherDef.shortName} · 装潢/报表`}
                     </div>
                   </div>
                 </button>
@@ -2177,9 +2421,184 @@ export default function App() {
           )}
         </div>
 
+        {/* DAY-1 GUIDED CONSTRUCTION CHECKLIST (Req 6: empty initial scene -> guide player to build backstage & front hall) */}
+        {world.day === 1 &&
+          effectivePhase === 'PREP' &&
+          !activeOverlay &&
+          !world.pendingStoryModal &&
+          !showOnboardingIntro &&
+          !build.day1TutorialCompleted && (
+            <div
+              className="absolute z-35 pointer-events-auto max-w-[min(340px,calc(100vw-24px))]"
+              style={{
+                top: `calc(env(safe-area-inset-top, 0px) + ${hudLayout.topMenuTopPx + 48}px)`,
+                left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
+              }}
+            >
+              <div className="hud-float backdrop-blur-md rounded-xl border border-[#e8c97a]/75 shadow-[0_14px_34px_rgba(0,0,0,0.72)] overflow-hidden">
+                <div className="px-3 py-2 bg-[#2a1810]/95 border-b border-[#6b472b] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Hammer className="w-3.5 h-3.5 text-[#F6DA8D] shrink-0" />
+                    <span className="font-display text-xs font-bold text-[#FFF6E5] truncate">
+                      首周建店指引 ({day1DoneCount}/{day1Checklist.length})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setDay1GuideCollapsed((v) => !v)}
+                      className="px-1.5 py-0.5 rounded bg-[#1b100b] border border-[#6b472b] text-[10px] text-[#DFCDB6] hover:text-[#FFF6E5] cursor-pointer"
+                    >
+                      {day1GuideCollapsed ? '展开' : '收起'}
+                    </button>
+                    {day1DoneCount >= day1Checklist.length && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          build.day1TutorialCompleted = true;
+                          forceUiSync();
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-[#E8C97A] text-[#211208] text-[10px] font-bold cursor-pointer"
+                      >
+                        完成
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {!day1GuideCollapsed && (
+                  <div className="p-2.5 max-h-[42dvh] overflow-y-auto space-y-1.5 text-[11px]">
+                    <div className="text-[10px] text-[#DFCDB6] leading-relaxed bg-[#1a0f0a]/80 border border-[#593b25] rounded-lg px-2 py-1.5">
+                      首周初始前场与后场均为空地，可自由建造且<strong className="text-[#86EFAC]">首周免停业</strong>；从第 2 周起新建或改建将停业施工至次周。
+                    </div>
+                    {day1Checklist.map((item) => (
+                      <div
+                        key={item.id}
+                        className={`rounded-lg border px-2 py-1.5 flex items-start gap-2 ${
+                          item.done
+                            ? 'bg-[#13261d]/75 border-[#2d6a4f]/70'
+                            : 'bg-[#1e120c]/85 border-[#6b472b]/80'
+                        }`}
+                      >
+                        {item.done ? (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#4ADE80] shrink-0 mt-0.5" />
+                        ) : (
+                          <Circle className="w-3.5 h-3.5 text-[#E8C97A] shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className={`font-semibold leading-snug ${
+                              item.done ? 'text-[#86EFAC] line-through opacity-80' : 'text-[#FFF6E5]'
+                            }`}
+                          >
+                            {item.title}
+                          </div>
+                          {!item.done && (
+                            <div className="text-[10px] text-[#C5AE92] leading-snug mt-0.5">
+                              {item.purpose}
+                            </div>
+                          )}
+                        </div>
+                        {!item.done && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              sound.playClick();
+                              if (item.area === 'BACKSTAGE') {
+                                handleOpenOverlay('CONFIG', 'BACKSTAGE_BUILD');
+                              } else if (item.area === 'FRONT') {
+                                handleOpenOverlay('CONFIG', 'FRONT_BUILD');
+                              } else {
+                                enterBackstageScene(worldRef.current, 'office');
+                                focusBackstageCamera();
+                                forceUiSync();
+                              }
+                            }}
+                            className="shrink-0 px-2 py-1 rounded bg-[#362014] border border-[#d9b060]/80 text-[10px] font-bold text-[#F6DA8D] hover:bg-[#492c1b] cursor-pointer"
+                          >
+                            {item.area === 'BACKSTAGE'
+                              ? '建后场'
+                              : item.area === 'FRONT'
+                                ? '建前场'
+                                : '去采买'}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+        {/* TRANSLUCENT DRAG-TO-PLACE BUILD BAR (Req 7) */}
+        {activeBuildSelection && effectivePhase === 'PREP' && !activeOverlay && (
+          <div className="absolute z-40 left-1/2 -translate-x-1/2 bottom-[86px] sm:bottom-4 pointer-events-auto max-w-[96vw]">
+            <div className="hud-float backdrop-blur-md rounded-xl border-2 border-[#e8c97a] px-3 py-2 shadow-[0_14px_38px_rgba(0,0,0,0.78)] flex flex-wrap items-center justify-center gap-2">
+              <div className="flex items-center gap-1.5 pr-2 border-r border-[#6b472b] text-xs font-bold text-[#F6DA8D]">
+                <Hammer className="w-4 h-4 shrink-0" />
+                <span className="whitespace-nowrap">
+                  {activeBuildSelection.category === 'DEMOLISH'
+                    ? '拆除模式'
+                    : `${activeBuildSelection.label} · ¥${activeBuildSelection.cost}`}
+                </span>
+              </div>
+              <span className="text-[11px] text-[#DFCDB6] whitespace-nowrap">
+                拖拽选位 · <span className="text-[#4ADE80] font-semibold">绿框可建</span> /{' '}
+                <span className="text-[#F87171] font-semibold">红框不可建</span> ·{' '}
+                <strong className="text-[#FEF08A]">双击确认</strong>
+              </span>
+              {buildGhostPosRef.current?.pinned && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const g = buildGhostPosRef.current;
+                    if (g) confirmActiveBuildAtWorldPoint(g.x, g.y);
+                  }}
+                  className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#166534] hover:bg-[#15803d] border border-[#4ade80] text-xs font-bold text-[#DCFCE7] cursor-pointer whitespace-nowrap"
+                >
+                  {activeBuildSelection.category === 'DEMOLISH' ? '确认拆除' : '确认建造'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  setBuildPaletteTab(
+                    activeBuildSelection.category === 'BACKSTAGE_ROOM'
+                      ? 'BACKSTAGE'
+                      : activeBuildSelection.category === 'STALL'
+                        ? 'STALLS'
+                        : activeBuildSelection.category === 'DEMOLISH'
+                          ? 'DEMOLISH'
+                          : 'FIXTURES'
+                  );
+                  setActiveOverlay('BUILD_PALETTE');
+                }}
+                className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#2a1a10] border border-[#b6924d] text-xs font-bold text-[#F6DA8D] hover:bg-[#3d2517] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                换建筑
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  buildGhostPosRef.current = null;
+                  isDraggingGhostRef.current = false;
+                  setActiveBuildSelection(null);
+                }}
+                className="px-2.5 py-1.5 min-h-[34px] rounded-lg bg-[#180e09] border border-[#6b472b] text-xs font-semibold text-[#C5AE92] hover:text-[#FFF6E5] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <X className="w-3.5 h-3.5" />
+                退出 [Esc]
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* DAY-1 FULL 3-STAGE INTERACTIVE ONBOARDING GUIDE */}
         {(showOnboardingIntro ||
-          (!activeOverlay && !world.pendingStoryModal && nearFailure.level === 'NONE')) && (
+          (manualGuideOpen && !activeOverlay && !world.pendingStoryModal && nearFailure.level === 'NONE')) && (
           <OnboardingGuide
             world={world}
             forceOpen={manualGuideOpen}
@@ -2205,7 +2624,7 @@ export default function App() {
               setManualGuideOpen(false);
               forceUiSync();
             }}
-            onOpenConfig={() => handleOpenOverlay('CONFIG', 'POLICY')}
+            onOpenConfig={() => handleOpenOverlay('CONFIG', 'FRONT_BUILD')}
             onEnterBackstage={() => {
               enterBackstageScene(worldRef.current);
               if (worldRef.current.phase === 'CLOSING' && worldRef.current.onboardingStep === 7) {
@@ -2213,7 +2632,7 @@ export default function App() {
               }
               forceUiSync();
             }}
-            onOpenBusiness={() => handleOpenOverlay('BUSINESS')}
+            onOpenBusiness={() => handleOpenOverlay('CONFIG', 'EXPAND')}
           />
         )}
 
@@ -2456,6 +2875,10 @@ export default function App() {
               handleBackstageCanvasClick(worldRef.current, r.consoleX, r.consoleY);
               forceUiSync();
             }}
+            onWalkToSlot={(slotId) => {
+              walkBackstagePlayerToSlot(worldRef.current, slotId);
+              forceUiSync();
+            }}
             onPerformRoomAction={(roomId) => {
               performFacilityAction(worldRef.current, roomId);
               forceUiSync();
@@ -2496,6 +2919,12 @@ export default function App() {
               postPartTimeJob(worldRef.current, jobId);
               forceUiSync();
             }}
+            onOpenBackstageBuild={() => {
+              sound.playClick();
+              setBuildPaletteTab('BACKSTAGE');
+              setActiveOverlay('BUILD_PALETTE');
+            }}
+            onRefreshWorld={forceUiSync}
           />
         )}
 
@@ -2525,23 +2954,37 @@ export default function App() {
               : {}),
           }}
         >
+          {/* Tycoon Building Palette Popup Trigger (Visible on ALL devices during PREP!) */}
+          {effectivePhase === 'PREP' && (
+            <button
+              type="button"
+              onClick={() => {
+                sound.playClick();
+                setBuildPaletteTab(
+                  worldRef.current.activeScene === 'BACKSTAGE' ? 'BACKSTAGE' : 'FIXTURES'
+                );
+                setActiveOverlay('BUILD_PALETTE');
+              }}
+              className="pointer-events-auto mb-1.5 md:mb-3 game-btn-gold px-3.5 py-2 min-h-[40px] rounded-xl inline-flex items-center gap-1.5 text-xs font-bold cursor-pointer shadow-lg whitespace-nowrap"
+              title="打开建筑建造弹窗（快捷键 B）"
+            >
+              <Hammer className="w-4 h-4 shrink-0" />
+              <span>建筑建造</span>
+            </button>
+          )}
+
           {/* Quick Open Config Dock beside the Turn Orb during PREP */}
           {effectivePhase === 'PREP' && world.activeScene === 'DINING_HALL' && (
             <button
-              onClick={() => handleOpenOverlay('CONFIG', 'POLICY')}
+              onClick={() => handleOpenOverlay('CONFIG', 'FRONT_BUILD')}
               className="pointer-events-auto mb-3 hud-float backdrop-blur-md hover:border-[#e8c97a] px-4 py-2 rounded-lg text-left cursor-pointer hidden xl:block transition-colors"
             >
               <div className="flex items-center gap-1.5 font-display font-bold text-xs text-[#E8C97A] whitespace-nowrap">
                 <Store className="w-3.5 h-3.5" />
-                门店配置中心
+                门店管理与研发
               </div>
               <div className="text-[11px] text-[#DFCDB6] mt-0.5 whitespace-nowrap">
-                店面类型 · 菜单卡 · 天赋树
-                {world.upgradePoints > 0
-                  ? ` (${world.upgradePoints}点待用)`
-                  : world.pendingOrders.length > 0
-                    ? ` (${world.pendingOrders.length}排期)`
-                    : ''}
+                档口配置 · 员工排班 · 研发 · 扩建
               </div>
             </button>
           )}
@@ -2638,23 +3081,41 @@ export default function App() {
             </svg>
 
             {effectivePhase === 'PREP' && (
-              <button
-                onClick={handleOpenShop}
-                className={`civ-turn-orb w-[70px] h-[70px] md:w-[100px] md:h-[100px] rounded-full flex flex-col items-center justify-center text-center cursor-pointer px-1.5 md:px-2 ${
-                  spotlightOpenShopOrb
-                    ? 'ring-4 ring-[#FDE047] shadow-[0_0_28px_rgba(253,224,71,0.85)] animate-pulse'
-                    : ''
-                }`}
-                title="结束筹备并挂牌正式开店营业"
-              >
-                <Sun className="w-4 h-4 md:w-5 md:h-5 text-[#F6DA8D] mb-0.5" />
-                <span className="font-display font-black text-xs md:text-base text-[#FFF9EE] leading-tight">
-                  正式开店
-                </span>
-                <span className="font-mono-num text-[9px] md:text-[10px] text-[#FFE8C8] mt-0.5">
-                  第 {world.day} 周
-                </span>
-              </button>
+              isConstructionClosure ? (
+                <button
+                  onClick={handleFinishConstructionWeek}
+                  className="civ-turn-orb-gold w-[70px] h-[70px] md:w-[100px] md:h-[100px] rounded-full flex flex-col items-center justify-center text-center cursor-pointer px-1.5 md:px-2"
+                  title="本周安排了建造或扩建施工，按规停业一周，点击推进至次周营业"
+                >
+                  <Hammer className="w-4 h-4 md:w-5 md:h-5 text-[#211208] mb-0.5" />
+                  <span className="font-display font-black text-xs md:text-sm text-[#211208] leading-tight">
+                    {build.expansionWeeksRemaining > 0 ? '推进扩建' : '停业施工'}
+                  </span>
+                  <span className="font-mono-num text-[9px] md:text-[10px] font-bold text-[#3A220B] mt-0.5">
+                    {build.expansionWeeksRemaining > 0
+                      ? `余 ${build.expansionWeeksRemaining} 周`
+                      : '跳至次周'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  onClick={handleOpenShop}
+                  className={`civ-turn-orb w-[70px] h-[70px] md:w-[100px] md:h-[100px] rounded-full flex flex-col items-center justify-center text-center cursor-pointer px-1.5 md:px-2 ${
+                    spotlightOpenShopOrb
+                      ? 'ring-4 ring-[#FDE047] shadow-[0_0_28px_rgba(253,224,71,0.85)] animate-pulse'
+                      : ''
+                  }`}
+                  title="结束筹备并挂牌正式开店营业"
+                >
+                  <Sun className="w-4 h-4 md:w-5 md:h-5 text-[#F6DA8D] mb-0.5" />
+                  <span className="font-display font-black text-xs md:text-base text-[#FFF9EE] leading-tight">
+                    正式开店
+                  </span>
+                  <span className="font-mono-num text-[9px] md:text-[10px] text-[#FFE8C8] mt-0.5">
+                    第 {world.day} 周
+                  </span>
+                </button>
+              )
             )}
 
             {effectivePhase === 'PLAYING' && (
@@ -2757,10 +3218,10 @@ export default function App() {
                   {device.isTouchDevice ? '继续经营' : '继续经营 [Esc]'}
                 </button>
                 <button
-                  onClick={() => handleOpenOverlay('CONFIG', 'POLICY')}
+                  onClick={() => handleOpenOverlay('CONFIG', 'FRONT_BUILD')}
                   className="game-btn-wood w-full min-h-[44px] py-2.5 rounded-lg font-semibold text-xs text-[#E8C97A] cursor-pointer"
                 >
-                  {device.isTouchDevice ? '门店配置中心' : '门店配置中心 [C]'}
+                  {device.isTouchDevice ? '建造与门店配置' : '建造与门店配置 [C]'}
                 </button>
                 <button
                   onClick={() => handleOpenOverlay('SAVE_LOAD')}
@@ -2785,78 +3246,96 @@ export default function App() {
               <div className="pt-2 border-t border-[#5a3b24]/65 text-[10px] text-[#B89E82] leading-relaxed">
                 {device.isTouchDevice
                   ? '单指拖动平移地图 · 双指捏合缩放视野 · 点击工位或底部快捷栏即时调度'
-                  : 'WASD 移动 · 1–7 快捷调度 · M 切后场 · B 商战 · P 暂停 · 滚轮缩放 · 右键拖拽视角'}
+                  : 'WASD 移动 · 1–7 快捷调度 · C 建造配置 · M 切后场 · P 暂停 · 滚轮缩放 · 右键拖拽视角'}
               </div>
             </div>
           </div>
         )}
       </main>
 
-      {/* UNIFIED DEDICATED STORE CONFIGURATION PAGE (Civ 6 Policy Cards & 5-Stage Tech Tree) */}
+      {/* TYCOON BUILDING PALETTE MODAL (Req 7) */}
+      {activeOverlay === 'BUILD_PALETTE' && (
+        <BuildPaletteModal
+          world={world}
+          initialTab={buildPaletteTab}
+          onClose={() => setActiveOverlay(null)}
+          onSelectBuilding={(selection, pointerStart) => {
+            setActiveOverlay(null);
+            if (selection.category === 'BACKSTAGE_ROOM') {
+              if (worldRef.current.activeScene !== 'BACKSTAGE') {
+                enterBackstageScene(worldRef.current);
+              }
+              focusBackstageCamera();
+            } else if (selection.category === 'FIXTURE' || selection.category === 'STALL') {
+              if (worldRef.current.activeScene === 'BACKSTAGE') {
+                exitBackstageToDiningHall(worldRef.current);
+              }
+              focusFrontHallCamera();
+            }
+            if (pointerStart && canvasRef.current) {
+              const pt = clientPointToUnifiedWorld(
+                canvasRef.current,
+                pointerStart.clientX,
+                pointerStart.clientY
+              );
+              hoverPosRef.current = pt;
+              buildGhostPosRef.current = { x: pt.x, y: pt.y, pinned: false };
+              isDraggingGhostRef.current = true;
+            } else {
+              buildGhostPosRef.current = null;
+              isDraggingGhostRef.current = false;
+            }
+            setActiveBuildSelection(selection);
+            forceUiSync();
+          }}
+        />
+      )}
+
+      {/* UNIFIED MODULAR BUILDING, R&D, STAFF & EXPANSION CENTER */}
       {activeOverlay === 'CONFIG' && (
         <StoreConfigModal
           world={world}
           initialTab={configInitialTab}
           onClose={() => setActiveOverlay(null)}
-          onOpenShopAndClose={handleOpenShop}
-          onEnterBackstageOffice={() => {
+          onEnterBuildPlacement={(mode) => {
             setActiveOverlay(null);
-            enterBackstageScene(worldRef.current, 'office');
+            if (worldRef.current.activeScene === 'BACKSTAGE') {
+              exitBackstageToDiningHall(worldRef.current);
+            }
+            focusFrontHallCamera();
+            buildGhostPosRef.current = null;
+            if (mode === 'DEMOLISH') {
+              setActiveBuildSelection({ category: 'DEMOLISH', label: '拆除工具', cost: 0 });
+            } else {
+              setActiveBuildSelection({
+                category: 'FIXTURE',
+                fixtureKind: mode,
+                label:
+                  mode === 'TABLE'
+                    ? '火锅餐桌'
+                    : mode === 'STERILIZER'
+                      ? '消毒柜'
+                      : mode === 'BROTH_COUNTER'
+                        ? '锅底台'
+                        : '小料台',
+                cost: FRONT_FIXTURE_COSTS[mode],
+              });
+            }
             forceUiSync();
           }}
-          onEquipPolicyCard={(slotId, cardId) => {
-            equipPolicyCard(worldRef.current, slotId, cardId);
-            forceUiSync();
-          }}
-          onUnequipPolicySlot={(slotId) => {
-            unequipPolicySlot(worldRef.current, slotId);
-            forceUiSync();
-          }}
-          onAutoSlotPolicyCard={(cardId) => {
-            autoSlotPolicyCard(worldRef.current, cardId);
-            forceUiSync();
-          }}
-          onAssignZonePad={(padId, zoneId) => {
-            assignZoneToPad(worldRef.current, padId, zoneId);
-            forceUiSync();
-          }}
-          onPurchaseZonePad={(padId) => {
-            purchaseZonePad(worldRef.current, padId);
-            forceUiSync();
-          }}
-          onBuildBuffetZone={(zoneId) => {
-            unlockBuffetZone(worldRef.current, zoneId);
-            forceUiSync();
-          }}
-          onPurchaseRegime={(regimeId) => {
-            purchaseDiningRegime(worldRef.current, regimeId);
-            forceUiSync();
-          }}
-          onSwitchRegime={(regimeId) => {
-            switchDiningRegime(worldRef.current, regimeId);
-            forceUiSync();
-          }}
-          onStartTechResearch={(nodeId) => {
-            startTechNodeResearch(worldRef.current, nodeId);
-            forceUiSync();
-          }}
-          onHire={(id) => {
+          onHireStaff={(id) => {
             hireCandidate(worldRef.current, id);
             forceUiSync();
           }}
-          onPromote={(id) => {
+          onPromoteStaff={(id) => {
             promoteStaff(worldRef.current, id);
             forceUiSync();
           }}
-          onFire={(id) => {
+          onFireStaff={(id) => {
             fireStaff(worldRef.current, id);
             forceUiSync();
           }}
-          onCancelFire={(id) => {
-            cancelPendingFire(worldRef.current, id);
-            forceUiSync();
-          }}
-          onRefreshCandidates={handleRefreshCandidates}
+          onRefreshWorld={forceUiSync}
         />
       )}
 
@@ -2884,32 +3363,6 @@ export default function App() {
           onOpenDormitory={() => {
             setActiveOverlay(null);
             enterBackstageScene(worldRef.current, 'dormitory');
-            forceUiSync();
-          }}
-          onClose={() => setActiveOverlay(null)}
-        />
-      )}
-
-      {/* BUSINESS HUB MODAL (MARKETING, LOANS, DECOR, CITY LEADERBOARD & ANALYTICS) */}
-      {activeOverlay === 'BUSINESS' && (
-        <BusinessHubModal
-          world={world}
-          onLaunchMarketing={(id) => {
-            launchMarketingCampaign(worldRef.current, id);
-            forceUiSync();
-          }}
-          onTakeLoan={(amount) => {
-            takeEmergencyLoan(worldRef.current, amount);
-            forceUiSync();
-          }}
-          onRepayLoan={() => {
-            repayEmergencyLoan(worldRef.current);
-            forceUiSync();
-          }}
-          onBuyOrEquipDecor={(id) => {
-            buyOrEquipDecorTheme(worldRef.current, id);
-            syncWorldToEncyclopedia(worldRef.current);
-            refreshPersistentData();
             forceUiSync();
           }}
           onClose={() => setActiveOverlay(null)}

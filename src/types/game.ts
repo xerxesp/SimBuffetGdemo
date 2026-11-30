@@ -149,12 +149,16 @@ export type CarryItemType =
   | 'BROTH_POT'
   | 'DIRTY_DISHES'
   | 'CLEAN_TABLEWARE'
-  | 'COOKED_PLATTER';
+  | 'COOKED_PLATTER'
+  | 'RAW_MATERIAL'
+  | 'BROTH_BASE';
 
 export type TableStatus =
   | 'LOCKED'
   | 'NEEDS_TABLEWARE'
   | 'READY'
+  | 'ORDERING_BROTH'
+  | 'PREPPING_BROTH'
   | 'WAITING_BROTH'
   | 'DINING'
   | 'DIRTY';
@@ -193,7 +197,173 @@ export type FacilitySceneId =
   | 'restroom'
   | 'equipment_room'
   | 'dormitory'
-  | 'office';
+  | 'office'
+  | 'shower_room';
+
+export type BackstageRoomKind =
+  | 'warehouse_basic'
+  | 'warehouse_ambient'
+  | 'warehouse_live'
+  | 'office'
+  | 'dish_washroom'
+  | 'equipment_room'
+  | 'dormitory'
+  | 'hot_kitchen'
+  | 'restroom'
+  | 'shower_room';
+
+export type RawMaterialId =
+  | 'veggie'
+  | 'seasoning'
+  | 'beverage'
+  | 'meat'
+  | 'seafood_ice'
+  | 'seafood_live';
+
+export type ManagerMoodId = 'ECSTATIC' | 'GOOD' | 'CALM' | 'IRRITABLE' | 'FURIOUS';
+
+export interface BackstageRoomSlot {
+  slotId: string;
+  label: string;
+  minShopLevel: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  doorX: number;
+  doorY: number;
+  roomKind: BackstageRoomKind | null;
+  level: 1 | 2 | 3;
+}
+
+export interface StallDishConfig {
+  dishId: string;
+  targetStock: number;
+  currentStock: number;
+  prodProgress: number;
+}
+
+export interface FrontStallSlot {
+  padId: string;
+  label: string;
+  minShopLevel: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  orientation: 'HORIZONTAL' | 'VERTICAL';
+  zoneId: BuffetZoneId | null;
+  level: 1 | 2 | 3;
+  rawBuffer: number;
+  dishConfigs: StallDishConfig[];
+  assignedStaffIds: string[];
+}
+
+export interface FrontFixture {
+  id: string;
+  kind: 'STERILIZER' | 'SAUCE_BAR' | 'BROTH_COUNTER';
+  x: number;
+  y: number;
+  stock: number;
+  maxStock: number;
+}
+
+export interface DynamicGuestWalker {
+  id: string;
+  tableId: number;
+  partyId: string;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  state:
+    | 'TO_STERILIZER'
+    | 'TO_SAUCE'
+    | 'TO_STALL'
+    | 'RETURN_TABLE'
+    | 'TO_RESTROOM'
+    | 'IN_RESTROOM'
+    | 'RESTROOM_QUEUE';
+  carryingPlate: boolean;
+  hasSauce: boolean;
+  hasFood: boolean;
+  targetFixtureId?: string;
+  targetStallPadId?: string;
+  targetDishId?: string;
+  waitTimer: number;
+  walkCycle: number;
+  facing: number;
+  isVip: boolean;
+  color: string;
+}
+
+export interface LogisticsCartEntity {
+  id: string;
+  kind: 'BUSSING' | 'MATERIAL' | 'TABLEWARE';
+  auto: boolean;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  load: number;
+  maxLoad: number;
+  phase: 'IDLE' | 'COLLECTING' | 'RETURNING' | 'DELIVERING';
+  targetId?: string | number;
+  walkCycle: number;
+  facing: number;
+}
+
+export interface LogisticsUpgrades {
+  bussingCartLevel: 0 | 1 | 2;
+  autoDishwasher: boolean;
+  materialCartLevel: 0 | 1 | 2;
+  tablewareCartLevel: 0 | 1 | 2;
+}
+
+export interface BrothPrepOrder {
+  tableId: number;
+  brothId: string;
+  prepRemaining: number;
+  prepTotal: number;
+  ready: boolean;
+}
+
+export interface BuildSystemState {
+  backstageSlots: BackstageRoomSlot[];
+  frontStalls: FrontStallSlot[];
+  frontFixtures: FrontFixture[];
+  rawMaterials: Record<RawMaterialId, number>;
+  researchedDishIds: string[];
+  logistics: LogisticsUpgrades;
+  powerSupply: number;
+  powerDemand: number;
+  powerOutage: boolean;
+  waterSupply: number;
+  waterDemand: number;
+  waterOutage: boolean;
+  utilityCostToday: number;
+  managerMood: ManagerMoodId;
+  managerMoodScore: number;
+  scoldCooldown: number;
+  dishwashOverloaded: boolean;
+  dishwashCapacity: number;
+  restroomOccupied: number;
+  restroomQueueCount: number;
+  restroomCapacity: number;
+  dormitoryBeds: number;
+  unhousedStaffCount: number;
+  warehouseCapacity: number;
+  hasAmbientWarehouse: boolean;
+  hasLiveWarehouse: boolean;
+  closedForConstructionThisWeek: boolean;
+  expansionWeeksRemaining: number;
+  pendingExpansionLevel: number | null;
+  day1TutorialCompleted: boolean;
+  guestWalkers: DynamicGuestWalker[];
+  autoCarts: LogisticsCartEntity[];
+  brothPrepOrders: BrothPrepOrder[];
+  hotKitchenQueue: Array<{ dishId: string; padId: string; remaining: number; total: number }>;
+}
 
 export type CharacterId = 'harbor_heir' | 'hotel_director' | 'broth_artisan';
 
@@ -647,6 +817,8 @@ export interface TaskStep {
   type:
     | 'WALK_TO'
     | 'WELCOME_GUEST'
+    | 'TAKE_BROTH_ORDER'
+    | 'PREP_BROTH_BASE'
     | 'PICKUP_SEAFOOD'
     | 'RESTOCK_BUFFET'
     | 'PICKUP_BROTH'
@@ -655,9 +827,16 @@ export interface TaskStep {
     | 'DROP_DIRTY'
     | 'WASH_DISHES'
     | 'PICKUP_CLEAN_DISH'
+    | 'PICKUP_STERILIZER_DISH'
     | 'SET_TABLEWARE'
     | 'COOK_FOOD'
     | 'DELIVER_COOKED'
+    | 'LOAD_RAW_FROM_WAREHOUSE'
+    | 'DELIVER_RAW_TO_STALL'
+    | 'LOAD_CLEAN_FROM_WASHROOM'
+    | 'DELIVER_CLEAN_TO_STERILIZER'
+    | 'REFILL_STERILIZER'
+    | 'REFILL_SEASONING_FIXTURE'
     | 'ENTER_BACKSTAGE'
     | 'REST_BREAK';
   targetX: number;
@@ -730,6 +909,8 @@ export interface HiredStaff extends StaffCandidate {
   restTimer?: number;
   restSeatIndex?: number;
   restRoomId?: 'restroom' | 'dormitory';
+  gender?: 'M' | 'F';
+  assignedStallPadId?: string | null;
 }
 
 export interface FloatingText {
@@ -778,6 +959,7 @@ export interface DailyStats {
   cookedDishesServed: number;
   xpEarned?: number;
   levelsGained?: number;
+  utilityCost?: number;
 }
 
 export interface GameWorld {
@@ -914,4 +1096,7 @@ export interface GameWorld {
   incidentCooldown: number;
   incidentsTriggeredToday: number;
   recentIncidentIds: string[];
+
+  // Unified Building, Utilities, Logistics, Raw Materials & Dynamic Front-Hall State
+  build?: BuildSystemState;
 }

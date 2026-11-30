@@ -388,7 +388,7 @@ function drawSlattedWoodenChair(
 export function drawIsoHotpotTable(
   ctx: CanvasRenderingContext2D,
   table: DiningTable,
-  _world: GameWorld,
+  world: GameWorld,
   timeSec: number,
   isHovered: boolean
 ) {
@@ -515,7 +515,12 @@ export function drawIsoHotpotTable(
 
   const topCenter = w2i(table.x, table.y, 21.5);
 
-  if (table.status === 'READY' || table.status === 'WAITING_BROTH') {
+  if (
+    table.status === 'READY' ||
+    table.status === 'ORDERING_BROTH' ||
+    table.status === 'PREPPING_BROTH' ||
+    table.status === 'WAITING_BROTH'
+  ) {
     // 4 neat celadon-rimmed porcelain bowls + crimson folded cloth napkins + bamboo chopsticks
     const settings = [
       { dx: -17, dy: -17 },
@@ -559,8 +564,12 @@ export function drawIsoHotpotTable(
       ctx.stroke();
     }
 
-    // Center celadon teapot when table is clean & awaiting guests, or glowing induction burner when WAITING_BROTH
-    if (table.status === 'WAITING_BROTH') {
+    // Center celadon teapot when table is clean & awaiting guests, or glowing induction burner when waiting/prepping broth
+    if (
+      table.status === 'ORDERING_BROTH' ||
+      table.status === 'PREPPING_BROTH' ||
+      table.status === 'WAITING_BROTH'
+    ) {
       const pulse = 0.75 + Math.sin(timeSec * 5.2 + table.id) * 0.25;
       ctx.save();
       ctx.strokeStyle = `rgba(251, 146, 60, ${(0.72 * pulse).toFixed(2)})`;
@@ -626,19 +635,17 @@ export function drawIsoHotpotTable(
     }
     ctx.restore();
 
-    drawIsoTextTag(ctx, '待收桌', topCenter.x, topCenter.y - 26, {
-      color: '#FDE68A',
-      bg: 'rgba(64, 24, 16, 0.88)',
-      border: '#F59E0B',
-      fontSize: 10,
-    });
   } else if (table.status === 'NEEDS_TABLEWARE') {
-    drawIsoTextTag(ctx, '缺餐具', topCenter.x, topCenter.y - 24, {
-      color: '#BBF7D0',
-      bg: 'rgba(18, 46, 36, 0.88)',
-      border: '#4ADE80',
-      fontSize: 10,
-    });
+    // Compact visual dot indicator for missing tableware (no text box)
+    ctx.save();
+    ctx.fillStyle = 'rgba(74, 222, 128, 0.9)';
+    ctx.strokeStyle = '#14532D';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(topCenter.x, topCenter.y - 18, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Gleaming Hand-Painted Copper Yin-Yang Hotpot Feast + Live Simmering Bubbles & Steam when DINING
@@ -800,15 +807,30 @@ export function drawIsoHotpotTable(
     const bx = topCenter.x - barW / 2;
     const by = topCenter.y - 49;
 
-    if (table.status === 'WAITING_BROTH') {
-      drawIsoTextTag(ctx, '等锅底!', topCenter.x, by - 11, {
-        color: '#FEF08A',
-        bg: 'rgba(138, 36, 18, 0.92)',
-        border: '#F59E0B',
-        fontSize: 10,
-      });
-    } else if (guest.displayName) {
-      drawIsoTextTag(ctx, `★ ${guest.displayName}`, topCenter.x, by - 11, {
+    if (table.status === 'ORDERING_BROTH' || table.status === 'WAITING_BROTH') {
+      const pulse = 0.72 + Math.sin(timeSec * 5.2 + table.id) * 0.28;
+      ctx.save();
+      ctx.fillStyle = table.status === 'ORDERING_BROTH' ? '#F59E0B' : '#EA580C';
+      ctx.globalAlpha = pulse;
+      ctx.beginPath();
+      ctx.arc(topCenter.x, by - 8, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#FEF08A';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.restore();
+    } else if (table.status === 'PREPPING_BROTH') {
+      const ord = world.build?.brothPrepOrders.find((o) => o.tableId === table.id);
+      const total = Math.max(0.5, ord?.prepTotal ?? 2);
+      const prog = ord ? Math.max(0, Math.min(1, 1 - ord.prepRemaining / total)) : 0.4;
+      ctx.fillStyle = 'rgba(12, 34, 52, 0.88)';
+      ctx.fillRect(bx - 1, by - 9, barW + 2, 4.5);
+      ctx.fillStyle = '#38BDF8';
+      ctx.fillRect(bx, by - 8, barW * prog, 2.5);
+    }
+
+    if (guest.displayName) {
+      drawIsoTextTag(ctx, `★ ${guest.displayName}`, topCenter.x, by - 16, {
         color: '#FDE68A',
         bg: 'rgba(42, 22, 14, 0.92)',
         border: '#E8C97A',
@@ -831,15 +853,6 @@ export function drawIsoHotpotTable(
         ? Math.max(0, Math.min(1, guest.dineProgress))
         : ratio;
     ctx.fillRect(bx, by, barW * fillRatio, 3.2);
-
-    if (guest.speechText && (guest.speechTimer ?? 0) > 0) {
-      drawIsoTextTag(ctx, guest.speechText, topCenter.x, by - 25, {
-        color: '#FFFBEB',
-        bg: 'rgba(28, 17, 12, 0.93)',
-        border: guest.specialStoryId ? '#E8C97A' : '#8C6843',
-        fontSize: 10,
-      });
-    }
   }
 }
 
@@ -913,19 +926,7 @@ export function drawIsoReceptionDesk(
   ctx.arc(lampP.x, lampP.y, 16, 0, Math.PI * 2);
   ctx.fill();
 
-  const lp = w2i(rec.x, rec.y, 38);
-  drawIsoTextTag(
-    ctx,
-    world.queue.length > 0 ? `迎宾台 (门外排队${world.queue.length})` : '迎宾接待台',
-    lp.x,
-    lp.y - 24,
-    {
-      color: world.queue.length > 0 ? '#FEF08A' : '#FFF6E5',
-      bg: world.queue.length > 0 ? 'rgba(130, 32, 18, 0.92)' : 'rgba(32, 20, 14, 0.86)',
-      border: world.queue.length > 0 ? '#F59E0B' : '#B6924D',
-      fontSize: 10,
-    }
-  );
+  // Clean reception desk without floating text plaque
 }
 
 // ==========================================
@@ -1129,32 +1130,7 @@ export function drawIsoZonePad(
     ctx.stroke();
     ctx.restore();
 
-    const tagPos = w2i(pad.x + pad.w * 0.5, pad.y + pad.h * 0.5, 12);
-    const tagText = isBuilding
-      ? `扩建施工中 · ${pad.label} · 余${buildingDays ?? 1}天`
-      : isBuyable
-        ? `+ ${pad.label} · ¥${pad.purchaseCost}购置(${pad.buildDays}天)`
-        : `+ ${pad.label} · 点击配置`;
-    drawIsoTextTag(ctx, tagText, tagPos.x, tagPos.y, {
-      color: isBuilding
-        ? '#BAE6FD'
-        : isBuyable
-          ? isHovered
-            ? '#EFF6FF'
-            : '#BFDBFE'
-          : isHovered
-            ? '#FEF08A'
-            : '#E8C97A',
-      bg: isBuilding
-        ? 'rgba(14, 42, 56, 0.92)'
-        : isBuyable
-          ? 'rgba(16, 26, 42, 0.88)'
-          : isHovered
-            ? 'rgba(54, 34, 16, 0.94)'
-            : 'rgba(24, 16, 12, 0.84)',
-      border: outerStroke,
-      fontSize: 10,
-    });
+    // No text label on buildable empty stall pad (clean visual pad only)
     return;
   }
 
@@ -1312,18 +1288,6 @@ export function drawIsoZonePad(
       drawSteamWisps(ctx, stP1.x, stP1.y, timeSec, 9.2, 1.0);
       drawSteamWisps(ctx, stP2.x, stP2.y, timeSec + 1.4, 4.7, 0.85);
     }
-    drawIsoTextTag(
-      ctx,
-      `熟食明档 ${world.cookedStock}/${world.cookedMaxStock}`,
-      labelPos.x,
-      labelPos.y - 6,
-      {
-        color: world.cookedStock <= 2 ? '#FCA5A5' : '#FFEDD5',
-        bg: 'rgba(46, 20, 12, 0.88)',
-        border: world.cookedStock <= 2 ? '#EF4444' : '#F97316',
-        fontSize: 10,
-      }
-    );
     return;
   } else if (zoneId === 'sashimi_sushi') {
     const drewSashimiSprite = drawIsoFurnitureSprite(ctx, 'SASHIMI_SUSHI', {
@@ -1502,20 +1466,9 @@ export function drawIsoZonePad(
     });
   }
 
-  // Zone label badge
-  const anyEmpty = slots.some((s) => s.stock <= 1);
-  drawIsoTextTag(
-    ctx,
-    anyEmpty ? `${zMeta.shortLabel} · 急需补菜` : zMeta.shortLabel,
-    labelPos.x,
-    zoneId === 'live_seafood' ? labelPos.y - 24 : labelPos.y - 4,
-    {
-      color: anyEmpty ? '#FCA5A5' : '#FFF6E5',
-      bg: anyEmpty ? 'rgba(115, 22, 16, 0.92)' : 'rgba(26, 18, 14, 0.84)',
-      border: anyEmpty ? '#F87171' : zMeta.accentColor,
-      fontSize: 10,
-    }
-  );
+  // Keep zone visuals clean — floating stock bar is rendered by isoRenderer (no text plaque)
+  void zMeta;
+  void labelPos;
 }
 
 // ==========================================
@@ -1577,12 +1530,7 @@ export function drawIsoTopKitchenStation(
       ctx.fill();
     }
 
-    drawIsoTextTag(ctx, `洗碗池 (脏${world.dirtyDishes})`, topCenter.x, topCenter.y - 8, {
-      color: world.dirtyDishes >= 3 ? '#FCA5A5' : '#E0F2FE',
-      bg: 'rgba(19, 38, 44, 0.88)',
-      border: world.dirtyDishes >= 3 ? '#EF4444' : '#38BDF8',
-      fontSize: 10,
-    });
+    void topCenter;
   } else if (key === 'CLEAN_RACK') {
     const drewSterilizerSprite = drawIsoFurnitureSprite(ctx, 'CLEAN_RACK', {
       ...topFoot,
@@ -1611,12 +1559,6 @@ export function drawIsoTopKitchenStation(
     ctx.ellipse(uvGlowP.x, uvGlowP.y, 24, 12, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    drawIsoTextTag(ctx, `消毒柜 (净${world.cleanDishes})`, topCenter.x, topCenter.y - 12, {
-      color: '#DCFCE7',
-      bg: 'rgba(20, 42, 34, 0.88)',
-      border: '#4ADE80',
-      fontSize: 10,
-    });
   } else if (key === 'BROTH_KITCHEN') {
     const drewStoveSprite = drawIsoFurnitureSprite(ctx, 'BROTH_KITCHEN', {
       ...topFoot,
@@ -1656,12 +1598,6 @@ export function drawIsoTopKitchenStation(
       ctx.fill();
     }
 
-    drawIsoTextTag(ctx, '熬汤锅底灶', topCenter.x, topCenter.y - 8, {
-      color: '#FEF3C7',
-      bg: 'rgba(54, 24, 14, 0.88)',
-      border: '#F59E0B',
-      fontSize: 10,
-    });
   } else {
     // COLD_PREP: Unified hand-drawn stainless & cedar seafood prep butcher counter sprite
     const drewColdPrepSprite = drawIsoFurnitureSprite(ctx, 'COLD_PREP', {
@@ -1697,12 +1633,6 @@ export function drawIsoTopKitchenStation(
       ctx.stroke();
     }
 
-    drawIsoTextTag(ctx, `生鲜备菜台 (料${world.rawIngredients})`, topCenter.x, topCenter.y - 8, {
-      color: '#E0F2FE',
-      bg: 'rgba(18, 42, 54, 0.88)',
-      border: '#38BDF8',
-      fontSize: 10,
-    });
   }
 }
 
@@ -2330,19 +2260,7 @@ export function drawIsoBackstageRoomProps(
     }
   }
 
-  // Room title badge centered cleanly
-  const titlePos = w2i(x + w * 0.5, wy + h * 0.5, 64);
-  const statusHint =
-    room.id === 'restroom' && world.restroomCleanliness < 55
-      ? ` · 洁净${Math.round(world.restroomCleanliness)}%`
-      : room.id === 'equipment_room' && world.equipmentHealth < 60
-        ? ` · 状态${Math.round(world.equipmentHealth)}%`
-        : '';
-
-  drawIsoTextTag(ctx, `${room.shortName}${statusHint}`, titlePos.x, titlePos.y, {
-    color: isCurrentRoom || isHovered ? '#FEF08A' : '#F3E8D8',
-    bg: isCurrentRoom ? 'rgba(56, 32, 16, 0.92)' : 'rgba(20, 26, 26, 0.84)',
-    border: isCurrentRoom || isHovered ? '#FDE047' : room.accentColor,
-    fontSize: 10.5,
-  });
+  // Keep backstage rooms free of floating room text plaques
+  void isCurrentRoom;
+  void isHovered;
 }
