@@ -23,9 +23,15 @@ import steamDimsumUrl from '../assets/images/iso_v3_steam_dimsum_1795773557424.j
 import sterilizerUrl from '../assets/images/iso_v3_sterilizer_1795773540340.jpg';
 import teppanGrillUrl from '../assets/images/iso_v3_teppan_grill_1795773552187.jpg';
 import wagyuCarvingUrl from '../assets/images/iso_v3_wagyu_carving_1795773593921.jpg';
+import sauceBarUrl from '../assets/images/iso_v3_sauce_bar_1796184275162.jpg';
+import brothCounterUrl from '../assets/images/iso_v3_broth_counter_1796184277333.jpg';
+import showerCubicleUrl from '../assets/images/iso_v3_shower_cubicle_1796184278930.jpg';
+import ambientRacksUrl from '../assets/images/iso_v3_ambient_racks_1796184280773.jpg';
+import autoDishwasherUrl from '../assets/images/iso_v3_auto_dishwasher_1796184282415.jpg';
+import serviceCartUrl from '../assets/images/iso_v3_service_cart_1796184284545.jpg';
 
 /**
- * All 25 unified style_isometric_tycoon_1795613182427 front-hall & backstage furniture sprite keys.
+ * All 31 unified style_isometric_tycoon front-hall & backstage furniture sprite keys.
  */
 export type FurnitureSpriteKey =
   // Front-Hall Core Stations & Reception
@@ -45,18 +51,24 @@ export type FurnitureSpriteKey =
   | 'STEAM_DIMSUM'
   | 'RAW_MARINATED'
   | 'WAGYU_CARVING'
-  // Front-Hall Dining Table
+  // Front-Hall Free-Placed Customer Fixtures & Dining Table
   | 'HOTPOT_TABLE'
-  // Backstage 7 Rooms Dedicated Furniture
+  | 'SAUCE_BAR'
+  | 'BROTH_COUNTER'
+  // Backstage Modular Rooms Dedicated Furniture & Logistics
   | 'BACKSTAGE_COLD_CRATES'
+  | 'WAREHOUSE_DRY_RACKS'
+  | 'AUTO_DISHWASHER'
   | 'OFFICE_BOOKCASE'
   | 'OFFICE_DESK'
   | 'RESTROOM_VANITY'
   | 'RESTROOM_STALL'
+  | 'SHOWER_CUBICLE'
   | 'EQUIP_CHILLER'
   | 'EQUIP_SEPARATOR'
   | 'DORM_BUNK_BED'
-  | 'DORM_TEA_TABLE';
+  | 'DORM_TEA_TABLE'
+  | 'SERVICE_CART';
 
 export interface ProcessedFurnitureSprite {
   /** High-resolution crisp canvas (max 512px) used when zoomed in */
@@ -205,7 +217,7 @@ const FURNITURE_SPECS: Record<FurnitureSpriteKey, FurnitureSpriteSpec> = {
     defaultOffsetY: 2,
   },
 
-  // Front-Hall Dining Table (burner center aligns to z=21.5, waist-level for 48z standing / elbow-level for seated)
+  // Front-Hall Dining Table & Free-Placed Customer Fixtures
   HOTPOT_TABLE: {
     url: hotpotTableUrl,
     canonicalHeightZ: 21.5,
@@ -213,13 +225,43 @@ const FURNITURE_SPECS: Record<FurnitureSpriteKey, FurnitureSpriteSpec> = {
     maxAspectStretch: 1.04,
     defaultOffsetY: 2,
   },
+  SAUCE_BAR: {
+    url: sauceBarUrl,
+    canonicalHeightZ: 27,
+    widthScale: 0.96,
+    maxAspectStretch: 1.08,
+    defaultOffsetY: 2,
+  },
+  BROTH_COUNTER: {
+    url: brothCounterUrl,
+    canonicalHeightZ: 28,
+    widthScale: 0.96,
+    maxAspectStretch: 1.08,
+    defaultOffsetY: 2,
+  },
 
-  // Backstage 7 Rooms Dedicated Furniture (identical scale rules to front hall)
+  // Backstage Modular Rooms Dedicated Furniture (identical scale rules to front hall)
   BACKSTAGE_COLD_CRATES: {
     url: coldCratesUrl,
     canonicalHeightZ: 27,
     widthScale: 0.96,
     maxAspectStretch: 1.08,
+    defaultOffsetY: 2,
+  },
+  WAREHOUSE_DRY_RACKS: {
+    url: ambientRacksUrl,
+    canonicalHeightZ: 36,
+    widthScale: 0.96,
+    maxAspectStretch: 1.08,
+    punchInteriorHoles: true,
+    defaultOffsetY: 2,
+  },
+  AUTO_DISHWASHER: {
+    url: autoDishwasherUrl,
+    canonicalHeightZ: 34,
+    widthScale: 0.96,
+    maxAspectStretch: 1.08,
+    punchInteriorHoles: true,
     defaultOffsetY: 2,
   },
   OFFICE_BOOKCASE: {
@@ -246,6 +288,13 @@ const FURNITURE_SPECS: Record<FurnitureSpriteKey, FurnitureSpriteSpec> = {
   },
   RESTROOM_STALL: {
     url: restroomStallUrl,
+    canonicalHeightZ: 38,
+    widthScale: 0.94,
+    maxAspectStretch: 1.06,
+    defaultOffsetY: 2,
+  },
+  SHOWER_CUBICLE: {
+    url: showerCubicleUrl,
     canonicalHeightZ: 38,
     widthScale: 0.94,
     maxAspectStretch: 1.06,
@@ -280,6 +329,14 @@ const FURNITURE_SPECS: Record<FurnitureSpriteKey, FurnitureSpriteSpec> = {
     canonicalHeightZ: 15,
     widthScale: 0.92,
     maxAspectStretch: 1.05,
+    defaultOffsetY: 2,
+  },
+  SERVICE_CART: {
+    url: serviceCartUrl,
+    canonicalHeightZ: 26,
+    widthScale: 0.96,
+    maxAspectStretch: 1.06,
+    punchInteriorHoles: true,
     defaultOffsetY: 2,
   },
 };

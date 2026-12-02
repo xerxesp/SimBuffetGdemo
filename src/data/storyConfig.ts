@@ -119,9 +119,10 @@ export const MANAGER_CHARACTERS: ManagerCharacterDef[] = [
     accentColor: '#5CC8FF',
     backstory:
       '潮汕三代远洋渔船传人，带着一手码头直采冷链闯荡繁华都市，决心让老百姓吃上最鲜活的海鲜自助。',
-    startingCash: 460,
+    startingCash: 4800,
     startingReputation: 78,
-    perkSummary: '开局资金 ¥460 · 免费解锁「乳山生蚝扇贝」· 补货成本 -20% · 冰台容量 +1',
+    startingTraits: ['LIVE_SEAFOOD', 'STOCKER', 'RUNNER'],
+    perkSummary: '开局资金 ¥4,800 · 特性：活鲜水产/摆菜切配/上锅传菜 · 补货成本 -20%',
     bonuses: {
       ingredientDiscount: 0.2,
       buffetCapacityExtra: 1,
@@ -142,9 +143,10 @@ export const MANAGER_CHARACTERS: ManagerCharacterDef[] = [
     accentColor: '#F2BE54',
     backstory:
       '曾执掌海景五星酒店餐饮部的金牌礼宾官，辞去高薪自立门户，以润物无声的极致服务俘获满城食客。',
-    startingCash: 380,
+    startingCash: 4500,
     startingReputation: 86,
-    perkSummary: '开局口碑 86 · 顾客耐心损耗 -20% · 全店小费 +25% · 开局自带 1 名迎宾员',
+    startingTraits: ['SETTER', 'BUSSER', 'RUNNER', 'SASHIMI'],
+    perkSummary: '开局资金 ¥4,500 · 特性：摆台/收桌/上锅/刺身日料 · 口碑 86 · 自带迎宾员',
     bonuses: {
       ingredientDiscount: 0,
       buffetCapacityExtra: 0,
@@ -165,9 +167,10 @@ export const MANAGER_CHARACTERS: ManagerCharacterDef[] = [
     accentColor: '#F67248',
     backstory:
       '游历巴蜀与闽粤的江湖奇厨，凭一口滚沸鲜香的秘制海鲜高汤走红夜市，亲力亲为效率惊人。',
-    startingCash: 400,
+    startingCash: 4600,
     startingReputation: 78,
-    perkSummary: '免费解锁「金汤花胶鸡锅」· 店长移速 +18% / 效率 +30% · 锅底费 +25% · 翻台 +15%',
+    startingTraits: ['HOT_CHEF', 'RUNNER', 'STOCKER'],
+    perkSummary: '开局资金 ¥4,600 · 特性：热厨/上锅传菜/摆菜切配 · 移速+18% / 效率+30%',
     bonuses: {
       ingredientDiscount: 0,
       buffetCapacityExtra: 0,

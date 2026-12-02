@@ -2,11 +2,12 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   Briefcase,
+  ChevronDown,
+  ChevronUp,
   Heart,
   MessageCircle,
   Package,
   Sparkles,
-  Truck,
   Wrench,
 } from 'lucide-react';
 import {
@@ -15,12 +16,7 @@ import {
   RAW_MATERIAL_DEFS,
   RAW_MATERIAL_ORDER,
 } from '../data/buildingConfig';
-import {
-  getSeasonDef,
-  isAvailableInSeason,
-  PART_TIME_JOBS,
-  SEAFOOD_CATALOG,
-} from '../data/gameConfig';
+import { getSeasonDef, PART_TIME_JOBS } from '../data/gameConfig';
 import { getSpecialStaffDef } from '../data/storyConfig';
 import {
   backstageRoomKindToSceneId,
@@ -33,20 +29,15 @@ import {
   getBackstagePlayerRoom,
   getBackstagePlayerSlot,
 } from '../engine/policyAndTech';
-import {
-  getAvailableSpecialStaffQuests,
-  getDishUnitPurchaseCost,
-} from '../engine/storyAndFacilities';
+import { getAvailableSpecialStaffQuests } from '../engine/storyAndFacilities';
 import { FacilitySceneId, GameWorld, SpecialStaffId } from '../types/game';
-import { HudResourceSvgIcon, SeafoodSvgIcon, SeasonSvgIcon } from './VintageIcons';
 
 interface BackstageRoomDockProps {
   world: GameWorld;
   isTouchDevice?: boolean;
   hudScale?: number;
   compactLayout?: boolean;
-  bottomOffsetPx?: number;
-  rightReservePx?: number;
+  topOffsetPx?: number;
   onExitBackstage: () => void;
   onWalkToRoom: (roomId: FacilitySceneId) => void;
   onWalkToSlot?: (slotId: string) => void;
@@ -57,8 +48,6 @@ interface BackstageRoomDockProps {
   onInteractSpecialStaff: (staffId: SpecialStaffId, mode: 'CHAT' | 'GIFT') => void;
   onConfessOrPropose: (staffId: SpecialStaffId) => void;
   onSpendTimePartner: (staffId: SpecialStaffId, fulfillWish: boolean) => void;
-  onProcureIngredients: (amount: number) => void;
-  onPlaceWarehouseOrder: (itemId: string, quantity: number) => void;
   onPostPartTime: (jobId: string) => void;
   onOpenBackstageBuild?: () => void;
   onRefreshWorld?: () => void;
@@ -80,8 +69,7 @@ export function BackstageRoomDock({
   isTouchDevice = false,
   hudScale = 1,
   compactLayout = false,
-  bottomOffsetPx = 10,
-  rightReservePx = 0,
+  topOffsetPx = 62,
   onExitBackstage,
   onWalkToRoom,
   onWalkToSlot,
@@ -92,16 +80,12 @@ export function BackstageRoomDock({
   onInteractSpecialStaff,
   onConfessOrPropose,
   onSpendTimePartner,
-  onProcureIngredients,
-  onPlaceWarehouseOrder,
   onPostPartTime,
   onOpenBackstageBuild,
   onRefreshWorld,
 }: BackstageRoomDockProps) {
-  const [drawerMode, setDrawerMode] = useState<'NONE' | 'WAREHOUSE' | 'PROCURE' | 'PART_TIME'>(
-    'NONE'
-  );
-  const [warehouseFilter, setWarehouseFilter] = useState<'ALL' | 'ACTIVE' | 'LOW'>('ALL');
+  const [drawerMode, setDrawerMode] = useState<'NONE' | 'PROCURE' | 'PART_TIME'>('NONE');
+  const [collapsed, setCollapsed] = useState(false);
   const build = ensureBuildState(world);
   const rawTotalUsed = RAW_MATERIAL_ORDER.reduce((sum, k) => sum + (build.rawMaterials[k] ?? 0), 0);
   const hasLiveWh = build.backstageSlots.some((s) => s.roomKind === 'warehouse_live');
@@ -118,10 +102,6 @@ export function BackstageRoomDock({
   const seasonDef = getSeasonDef(world.season);
   const availQuests = getAvailableSpecialStaffQuests(world);
 
-  const effectivePhase = world.phase === 'PAUSED' ? world.pausedFromPhase : world.phase;
-  const isClosing = effectivePhase === 'CLOSING';
-  const hasInventoryClerk = world.staff.some((s) => s.role === 'INVENTORY_CLERK');
-
   const npcStaffId = currentSlot?.roomKind
     ? getBackstageSlotSpecialNpcId(currentSlot.roomKind)
     : null;
@@ -136,266 +116,11 @@ export function BackstageRoomDock({
   const partnerBond = partnerId ? world.specialStaffBonds[partnerId] : null;
   const partnerDef = partnerId ? getSpecialStaffDef(partnerId) : null;
 
-  // Build full warehouse procurement list: ALL unlocked & in-season dishes the store can serve (not only currently slotted policy cards!)
-  const activeDishSet = new Set<string>([
-    ...world.buffetSlots.map((s) => s.itemId),
-    ...world.activeSeafoodIds,
-  ]);
-  const allServableDishIds = Array.from(
-    new Set([
-      ...activeDishSet,
-      ...world.unlockedSeafoodIds.filter((id) => {
-        const def = SEAFOOD_CATALOG.find((item) => item.id === id);
-        return Boolean(def && isAvailableInSeason(def.seasons, world.season));
-      }),
-    ])
-  ).sort((a, b) => {
-    const aActive = activeDishSet.has(a) ? 0 : 1;
-    const bActive = activeDishSet.has(b) ? 0 : 1;
-    if (aActive !== bActive) return aActive - bActive;
-    const stockA = world.warehouseStock[a] ?? 0;
-    const stockB = world.warehouseStock[b] ?? 0;
-    return stockA - stockB;
-  });
-
-  const lowWarehouseCount = Array.from(activeDishSet).filter(
-    (id) => (world.warehouseStock[id] ?? 0) <= 8
-  ).length;
-  const allLowCount = allServableDishIds.filter(
-    (id) => (world.warehouseStock[id] ?? 0) <= 8
-  ).length;
-  const visibleDishIds = allServableDishIds.filter((id) => {
-    if (warehouseFilter === 'ACTIVE') return activeDishSet.has(id);
-    if (warehouseFilter === 'LOW') return (world.warehouseStock[id] ?? 0) <= 8;
-    return true;
-  });
-
-  const canOpenWarehouse =
-    currentRoomId === 'cold_storage' || currentRoomId === 'office';
-
-  const getInTransitQty = (itemId: string) =>
-    world.pendingDeliveries
-      .filter((d) => d.itemId === itemId)
-      .reduce((acc, d) => acc + d.quantity, 0);
-
   const isScaled = Math.abs(hudScale - 1) > 0.005;
-  const dockAnchorLeft = rightReservePx > 0;
 
-  return (
-    <div
-      className={`absolute z-30 pointer-events-none flex flex-col gap-2 ${
-        dockAnchorLeft
-          ? 'items-start'
-          : 'left-2.5 right-2.5 md:left-1/2 md:right-auto md:-translate-x-1/2 md:w-[92vw] md:max-w-[820px] xl:max-w-[940px] items-center'
-      }`}
-      style={{
-        bottom: `calc(env(safe-area-inset-bottom, 0px) + ${bottomOffsetPx}px)`,
-        ...(dockAnchorLeft
-          ? {
-              left: 'calc(env(safe-area-inset-left, 0px) + 10px)',
-              width: `calc((100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px) - ${rightReservePx + 18}px) / ${hudScale})`,
-              maxWidth: '880px',
-            }
-          : {}),
-        ...(isScaled
-          ? {
-              transform: `scale(${hudScale})`,
-              transformOrigin: dockAnchorLeft ? 'bottom left' : 'bottom center',
-            }
-          : {}),
-      }}
-    >
-      {/* Expandable Warehouse Closing Procurement Drawer (Cold Storage / Office) */}
-      {canOpenWarehouse && drawerMode === 'WAREHOUSE' && (
-        <div className="pointer-events-auto game-panel mobile-dock-panel rounded-xl p-3 sm:p-3.5 w-full max-w-[840px] space-y-2.5 max-h-[52dvh] flex flex-col">
-          <div className="flex items-center justify-between gap-2 text-xs shrink-0 flex-wrap">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="font-display font-bold text-[#E8C97A] flex items-center gap-1.5">
-                <HudResourceSvgIcon kind="DELIVERY" className="w-4 h-4 shrink-0" />
-                <span>闭店全菜品冷链补货单 ·</span>
-                <SeasonSvgIcon season={world.season} className="w-4 h-4 shrink-0" />
-                <span>{seasonDef.name}（行情 ×{seasonDef.costMultiplier}）</span>
-              </span>
-              <span
-                className={`text-[11px] font-bold px-2 py-0.5 rounded border ${
-                  isClosing
-                    ? 'bg-[#2c2110] border-[#e8c97a] text-[#FDE047]'
-                    : 'bg-[#1a100b] border-[#593b25] text-[#C5AE92]'
-                }`}
-              >
-                {isClosing ? '闭店下单窗口已开放 · 下周闭店后到货入库' : '仅限每周闭店收尾阶段下单'}
-              </span>
-              {hasInventoryClerk && (
-                <span className="text-[11px] text-[#86EFAC] font-semibold">
-                  ✓ 已雇库存采购员（闭店自动补单）
-                </span>
-              )}
-            </div>
-            <button
-              onClick={() => setDrawerMode('NONE')}
-              className="text-[#C5AE92] hover:text-[#FFF6E5] px-2 py-1 cursor-pointer"
-            >
-              收起
-            </button>
-          </div>
-
-          {/* Filter Tabs: All Servable / Currently On-Sale / Low Stock */}
-          <div className="flex items-center justify-between gap-2 flex-wrap shrink-0">
-            <div className="flex items-center gap-1.5">
-              {(
-                [
-                  { id: 'ALL', label: `全部可上 (${allServableDishIds.length})` },
-                  { id: 'ACTIVE', label: `当前在售 (${activeDishSet.size})` },
-                  { id: 'LOW', label: `低库存 (${allLowCount})` },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setWarehouseFilter(f.id)}
-                  className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer transition-colors ${
-                    warehouseFilter === f.id
-                      ? 'bg-[#3d291c] border border-[#E8C97A] text-[#FDE68A]'
-                      : 'game-btn-wood text-[#C5AE92]'
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-            <span className="text-[10px] text-[#B59876]">
-              支持为全部已解锁且当季可上架的菜品提前备货
-            </span>
-          </div>
-
-          {/* Per-Dish Warehouse Stock & Order Grid */}
-          <div className="overflow-y-auto touch-scroll pr-1 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-            {visibleDishIds.map((itemId) => {
-              const def = SEAFOOD_CATALOG.find((c) => c.id === itemId);
-              if (!def) return null;
-              const isOnMenu = activeDishSet.has(itemId);
-              const stock = world.warehouseStock[itemId] ?? 0;
-              const inTransit = getInTransitQty(itemId);
-              const unitCost = getDishUnitPurchaseCost(world, itemId);
-              const batchQty = 12;
-              const batchCost = unitCost * batchQty;
-              const canOrder = isClosing && world.cash >= batchCost;
-
-              return (
-                <div
-                  key={itemId}
-                  className={`game-card p-2.5 rounded-lg flex items-center justify-between gap-2 ${
-                    stock <= 6 && isOnMenu ? 'border-[#f87171]/70' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <div className="w-8 h-8 rounded-md bg-[#180e0a] border border-[#6b472b] flex items-center justify-center shrink-0">
-                      <SeafoodSvgIcon itemId={def.id} zoneId={def.zone} className="w-6 h-6" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className="font-display text-xs font-bold text-[#FFF6E5] truncate">
-                          {def.shortName}
-                        </span>
-                        <span
-                          className={`text-[9px] font-bold shrink-0 ${
-                            isOnMenu ? 'text-[#86EFAC]' : 'text-[#93C5FD]'
-                          }`}
-                        >
-                          {isOnMenu ? '在售' : '可备货'}
-                        </span>
-                      </div>
-                      <div className="text-[10px] font-mono-num flex items-center gap-2 mt-0.5">
-                        <span className={stock <= 6 ? 'text-[#FCA5A5] font-bold' : 'text-[#DECBB0]'}>
-                          库余 {stock} 份
-                        </span>
-                        {inTransit > 0 && (
-                          <span className="text-[#7DD3FC]">在途 +{inTransit}</span>
-                        )}
-                      </div>
-                      <div className="text-[10px] font-mono-num text-[#B59876]">
-                        单价 ¥{unitCost}/份
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    disabled={!canOrder}
-                    onClick={() => onPlaceWarehouseOrder(itemId, batchQty)}
-                    className={`px-2.5 py-1.5 min-h-[34px] rounded text-[11px] font-bold shrink-0 whitespace-nowrap ${
-                      canOrder ? 'game-btn-gold cursor-pointer' : 'game-btn-disabled'
-                    }`}
-                  >
-                    +{batchQty}份 ¥{batchCost}
-                  </button>
-                </div>
-              );
-            })}
-
-            {/* Raw Ingredients for Cooked Counter */}
-            {(() => {
-              const unitCost = getDishUnitPurchaseCost(world, '__RAW__');
-              const batchQty = 12;
-              const batchCost = unitCost * batchQty;
-              const inTransit = getInTransitQty('__RAW__');
-              const canOrder = isClosing && world.cash >= batchCost;
-              return (
-                <div
-                  className={`game-card p-2.5 rounded-lg flex items-center justify-between gap-2 ${
-                    world.rawIngredients <= 8 ? 'border-[#fb923c]/75' : ''
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="font-display text-xs font-bold text-[#FDBA74] truncate">
-                      熟食冷链原料
-                    </div>
-                    <div className="text-[10px] font-mono-num flex items-center gap-2 mt-0.5">
-                      <span className="text-[#DECBB0]">
-                        库余 {world.rawIngredients}/{world.rawIngredientsMax}
-                      </span>
-                      {inTransit > 0 && (
-                        <span className="text-[#7DD3FC]">在途 +{inTransit}</span>
-                      )}
-                    </div>
-                    <div className="text-[10px] font-mono-num text-[#B59876]">
-                      单价 ¥{unitCost}/份
-                    </div>
-                  </div>
-                  <button
-                    disabled={!canOrder}
-                    onClick={() => onPlaceWarehouseOrder('__RAW__', batchQty)}
-                    className={`px-2.5 py-1.5 min-h-[34px] rounded text-[11px] font-bold shrink-0 whitespace-nowrap ${
-                      canOrder ? 'game-btn-gold cursor-pointer' : 'game-btn-disabled'
-                    }`}
-                  >
-                    +{batchQty}份 ¥{batchCost}
-                  </button>
-                </div>
-              );
-            })()}
-          </div>
-
-          {/* In-Transit Cold-Chain Trucks Manifest */}
-          {world.pendingDeliveries.length > 0 && (
-            <div className="game-inset px-3 py-2 rounded-lg text-[11px] flex items-center gap-2 flex-wrap shrink-0">
-              <span className="font-bold text-[#7DD3FC] whitespace-nowrap">
-                在途冷链车 ({world.pendingDeliveries.length} 笔)：
-              </span>
-              {world.pendingDeliveries.slice(0, 6).map((d) => (
-                <span
-                  key={d.id}
-                  className="px-2 py-0.5 rounded bg-[#24160f] border border-[#6b472b] text-[#E6D6C0] font-mono-num"
-                >
-                  {d.itemName} ×{d.quantity}（第{d.arrivalDay}周闭店入库）
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Expandable Office Seasonal Raw Material Procurement Drawer (Req 12) */}
-      {drawerMode === 'PROCURE' && (
-        <div className="pointer-events-auto game-panel mobile-dock-panel rounded-xl p-3 sm:p-3.5 w-full max-w-[820px] space-y-2.5 max-h-[52dvh] flex flex-col">
+  const procureDrawer =
+    !collapsed && drawerMode === 'PROCURE' ? (
+      <div className="pointer-events-auto game-panel mobile-dock-panel rounded-xl p-3 sm:p-3.5 w-full max-w-[760px] space-y-2.5 max-h-[50dvh] flex flex-col shadow-[0_18px_44px_rgba(0,0,0,0.78)]">
           <div className="flex items-center justify-between gap-2 text-xs shrink-0 flex-wrap">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-display font-bold text-[#E8C97A]">
@@ -496,49 +221,63 @@ export function BackstageRoomDock({
               );
             })}
           </div>
-        </div>
-      )}
+      </div>
+    ) : null;
 
-      {currentRoomId === 'office' && drawerMode === 'PART_TIME' && (
-        <div className="pointer-events-auto game-panel mobile-dock-panel rounded-xl p-3.5 w-full max-w-[780px] space-y-2.5 overflow-y-auto touch-scroll">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-display font-bold text-[#7DD3FC]">
-              发布灵活用工兼职（不占常规编制 · 即刻上岗 · 当前在岗 {world.staff.filter((s) => s.isPartTime).length}/3）
-            </span>
+  const partTimeDrawer =
+    !collapsed && currentRoomId === 'office' && drawerMode === 'PART_TIME' ? (
+      <div className="pointer-events-auto game-panel mobile-dock-panel rounded-xl p-3.5 w-full max-w-[760px] space-y-2.5 overflow-y-auto touch-scroll shadow-[0_18px_44px_rgba(0,0,0,0.78)]">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-display font-bold text-[#7DD3FC]">
+            发布灵活用工兼职（不占常规编制 · 即刻上岗 · 当前在岗 {world.staff.filter((s) => s.isPartTime).length}/3）
+          </span>
+          <button
+            onClick={() => setDrawerMode('NONE')}
+            className="text-[#C5AE92] hover:text-[#FFF6E5] cursor-pointer"
+          >
+            收起
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          {PART_TIME_JOBS.map((job) => (
             <button
-              onClick={() => setDrawerMode('NONE')}
-              className="text-[#C5AE92] hover:text-[#FFF6E5] cursor-pointer"
+              key={job.id}
+              onClick={() => onPostPartTime(job.id)}
+              className="game-btn-wood p-2.5 rounded-lg text-left cursor-pointer"
             >
-              收起
+              <div className="font-bold text-xs text-[#FFF6E5]">{job.title}</div>
+              <div className="text-[10px] text-[#E8C97A] font-mono-num mt-0.5">
+                周薪 ¥{job.dailyWage} · 签约 {job.durationDays} 周
+              </div>
             </button>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-            {PART_TIME_JOBS.map((job) => (
-              <button
-                key={job.id}
-                onClick={() => onPostPartTime(job.id)}
-                className="game-btn-wood p-2.5 rounded-lg text-left cursor-pointer"
-              >
-                <div className="font-bold text-xs text-[#FFF6E5]">{job.title}</div>
-                <div className="text-[10px] text-[#E8C97A] font-mono-num mt-0.5">
-                  周薪 ¥{job.dailyWage} · 签约 {job.durationDays} 周
-                </div>
-              </button>
-            ))}
-          </div>
+          ))}
         </div>
-      )}
+      </div>
+    ) : null;
 
-      {/* Main Floating Room Command Dock */}
+  return (
+    <div
+      className="absolute z-30 left-1/2 -translate-x-1/2 pointer-events-none flex flex-col items-center gap-2 w-[min(740px,calc(100vw-24px))] lg:w-[min(740px,calc(100vw-280px))]"
+      style={{
+        top: `calc(env(safe-area-inset-top, 0px) + ${topOffsetPx}px)`,
+        ...(isScaled
+          ? {
+              transform: `scale(${hudScale})`,
+              transformOrigin: 'top center',
+            }
+          : {}),
+      }}
+    >
+      {/* Main Floating Room Command Dock — Anchored top-center so bottom management buttons stay 100% clear */}
       <div
         className={`pointer-events-auto hud-float backdrop-blur-md rounded-xl w-full ${
-          compactLayout ? 'px-2.5 py-1.5 space-y-1.5' : 'px-2.5 sm:px-4 py-2 sm:py-2.5 space-y-2'
+          compactLayout ? 'px-2.5 py-1.5 space-y-1.5' : 'px-2.5 sm:px-3.5 py-2 space-y-1.5'
         }`}
       >
         {/* Top Row: Quick Room Jump Bar + Exit to Dining Hall */}
         <div
-          className={`flex items-center justify-between gap-2 border-b border-[#593b25] ${
-            compactLayout ? 'pb-1.5' : 'pb-2'
+          className={`flex items-center justify-between gap-2 ${
+            collapsed ? '' : `border-b border-[#593b25] ${compactLayout ? 'pb-1.5' : 'pb-1.5'}`
           }`}
         >
           <div className="flex items-center gap-1.5 flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar touch-scroll min-w-0">
@@ -557,8 +296,6 @@ export function BackstageRoomDock({
                   !world.mainStoryCompleted &&
                   slotNpcId &&
                   !world.specialStaffBonds[slotNpcId].recruited;
-                const needsClosingProcure =
-                  sceneId === 'cold_storage' && isClosing && lowWarehouseCount > 0;
                 return (
                   <button
                     key={slot.slotId}
@@ -578,7 +315,6 @@ export function BackstageRoomDock({
                   >
                     {def.shortName}
                     {hasUnrecruitedNpc && <span className="text-[#FACC15] ml-1">!</span>}
-                    {needsClosingProcure && <span className="text-[#7DD3FC] ml-1">补</span>}
                   </button>
                 );
               })
@@ -606,15 +342,34 @@ export function BackstageRoomDock({
             )}
             <button
               onClick={onExitBackstage}
+              title="让店长从拱门步行返回前厅大堂"
               className="game-btn-gold inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{isTouchDevice ? '回前厅' : '返回前厅 [M]'}</span>
+              <span>走回前厅</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setCollapsed((v) => !v);
+                setDrawerMode('NONE');
+              }}
+              title={collapsed ? '展开后场操作栏详情' : '收起后场操作栏详情'}
+              className="p-1.5 sm:p-1 rounded bg-[#1c100b] border border-[#593b25] text-[#C5AE92] hover:text-[#FFF6E5] hover:border-[#c9a45c] cursor-pointer shrink-0"
+              aria-label={collapsed ? '展开后场操作栏' : '收起后场操作栏'}
+            >
+              {collapsed ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronUp className="w-3.5 h-3.5" />
+              )}
             </button>
           </div>
         </div>
 
         {/* Live Backstage Utility & Capacity Status Strip */}
+        {!collapsed && (
+          <>
         <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num flex-wrap text-[#DECBB0]">
           <div className="flex items-center gap-3 flex-wrap">
             <span className={build.powerOutage ? 'text-[#F87171] font-bold' : 'text-[#FDE047]'}>
@@ -698,25 +453,7 @@ export function BackstageRoomDock({
                 {ROOM_ACTION_LABEL[currentRoomId]}
               </button>
 
-              {/* 2. Closing Cold-Chain Warehouse Procurement (Cold Storage & Office) */}
-              {canOpenWarehouse && (
-                <button
-                  onClick={() =>
-                    setDrawerMode((m) => (m === 'WAREHOUSE' ? 'NONE' : 'WAREHOUSE'))
-                  }
-                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
-                    isClosing && lowWarehouseCount > 0
-                      ? 'game-btn-gold'
-                      : 'game-btn-wood text-[#7DD3FC] border-[#8c6239]'
-                  }`}
-                >
-                  <Truck className="w-3.5 h-3.5" />
-                  闭店冷链补货
-                  {lowWarehouseCount > 0 ? ` (${lowWarehouseCount}缺)` : ''}
-                </button>
-              )}
-
-              {/* 3. Daily Room Story Event (Frozen after main ending) */}
+              {/* 2. Daily Room Story Event (Frozen after main ending) */}
               {!world.mainStoryCompleted && (
                 <button
                   disabled={storyDoneToday}
@@ -732,7 +469,7 @@ export function BackstageRoomDock({
                 </button>
               )}
 
-              {/* 4. Office Sub-Drawers */}
+              {/* 3. Office Sub-Drawers (Procurement & Part-Time) */}
               {currentRoomId === 'office' && (
                 <>
                   <button
@@ -742,7 +479,7 @@ export function BackstageRoomDock({
                     className="game-btn-wood inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold text-[#6EE7B7] cursor-pointer whitespace-nowrap"
                   >
                     <Package className="w-3.5 h-3.5" />
-                    加急原料
+                    采买原材
                   </button>
                   <button
                     onClick={() =>
@@ -756,7 +493,7 @@ export function BackstageRoomDock({
                 </>
               )}
 
-              {/* 5. Special Staff NPC Side-Story Recruitment OR Personal Arc (Frozen after main ending) */}
+              {/* 4. Special Staff NPC Side-Story Recruitment OR Personal Arc */}
               {!world.mainStoryCompleted &&
                 npcStaffId &&
                 npcBond &&
@@ -814,7 +551,7 @@ export function BackstageRoomDock({
                   </>
                 )}
 
-              {/* 6. Dormitory Partner Maintenance Actions (Frozen after main ending) */}
+              {/* 5. Dormitory Partner Maintenance Actions */}
               {!world.mainStoryCompleted &&
                 currentRoomId === 'dormitory' &&
                 partnerId &&
@@ -840,7 +577,13 @@ export function BackstageRoomDock({
             </div>
           </div>
         )}
+          </>
+        )}
       </div>
+
+      {/* Expandable Drawers drop cleanly downward below the top-center dock */}
+      {procureDrawer}
+      {partTimeDrawer}
     </div>
   );
 }

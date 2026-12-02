@@ -9,7 +9,9 @@ import {
   SeasonDef,
   SeasonId,
   StaffCandidate,
+  StaffCategory,
   StaffRole,
+  StaffSkillTrait,
   StaffTier,
   ZonePadDef,
 } from '../types/game';
@@ -215,38 +217,38 @@ export interface FrontHallExpansionSpec {
 export const FRONT_HALL_EXPANSION_BY_LEVEL: Record<number, FrontHallExpansionSpec> = {
   1: {
     level: 1,
-    width: 960,
-    height: 640,
+    width: 1360,
+    height: 900,
     wingTitle: '一级 · 临港初建小馆',
-    expansionNote: '前场可建 6 桌 / 3 档口 / 自由消毒柜与小料台，后场开放 5 间房位',
+    expansionNote: '初始核心厅：可建 8 桌 / 3 档口，后场开放北翼 6 间标准房位',
   },
   2: {
     level: 2,
-    width: 1220,
-    height: 700,
+    width: 1680,
+    height: 900,
     wingTitle: '二级 · 东翼鲜味食肆',
-    expansionNote: '扩建东翼！前场 20 桌 / 6 档口，后场扩至 7 间房位',
+    expansionNote: '向东扩展新翼（+东翼鲜味厅）：前场扩至 22 桌 / 6 档口，后场新增 2 间标准房位',
   },
   3: {
     level: 3,
-    width: 1360,
-    height: 880,
+    width: 1680,
+    height: 1180,
     wingTitle: '三级 · 南庭海宴名馆',
-    expansionNote: '扩建南庭！前场 45 桌 / 9 档口，后场扩至 8 间房位',
+    expansionNote: '向南扩展新翼（+南庭海宴厅）：前场扩至 45 桌 / 9 档口，后场扩至 9 间标准房位',
   },
   4: {
     level: 4,
-    width: 1520,
-    height: 1020,
+    width: 2000,
+    height: 1180,
     wingTitle: '四级 · 东阁御宴大厅',
-    expansionNote: '扩建东阁！前场 72 桌 / 12 档口，后场扩至 9 间房位',
+    expansionNote: '向东再拓新翼（+东阁御宴厅）：前场扩至 72 桌 / 12 档口，后场 10 间全开',
   },
   5: {
     level: 5,
-    width: 1680,
-    height: 1140,
+    width: 2000,
+    height: 1440,
     wingTitle: '五级 · 传奇百桌沸鼎城',
-    expansionNote: '终极旗舰规模！前场满编 100 桌 / 15 档口，后场 10 间房位全开',
+    expansionNote: '向南封顶扩展（+百桌沸鼎大宴厅）：满编 100 桌 / 15 档口，后场 10 间全功能房',
   },
 };
 
@@ -810,7 +812,7 @@ export function applyAdaptiveFrontHallLayout(world: GameWorld): AdaptiveFrontHal
       }
     }
     entity.x = Math.max(26, Math.min(layout.bounds.width - 24, entity.x));
-    entity.y = Math.max(114, Math.min(layout.bounds.height - 24, entity.y));
+    entity.y = Math.max(28, Math.min(layout.bounds.height - 24, entity.y));
   };
 
   if (world.player) {
@@ -1771,6 +1773,198 @@ const STAFF_NAMES: Record<StaffRole, string[][]> = {
   ],
 };
 
+export const STAFF_CATEGORY_META: Record<
+  StaffCategory,
+  {
+    id: StaffCategory;
+    label: string;
+    shortLabel: string;
+    color: string;
+    description: string;
+    roles: StaffRole[];
+  }
+> = {
+  WAITER: {
+    id: 'WAITER',
+    label: '服务员',
+    shortLabel: '服务员',
+    color: '#4ADE80',
+    description: '特性覆盖摆菜切配、上锅传菜、摆台服务、收桌保洁，高星服务员可身兼多能。',
+    roles: ['STOCKER', 'RUNNER', 'SETTER', 'BUSSER'],
+  },
+  CHEF: {
+    id: 'CHEF',
+    label: '厨师',
+    shortLabel: '厨师',
+    color: '#F97316',
+    description: '特性覆盖热厨、活鲜水产、刺身日料，可驻守前场对应档口后方出菜或捕捞。',
+    roles: ['CHEF', 'LIVE_MASTER', 'SUSHI_CHEF'],
+  },
+  OTHER: {
+    id: 'OTHER',
+    label: '其他独立岗位',
+    shortLabel: '其他岗位',
+    color: '#38BDF8',
+    description: '迎宾员、洗碗工、设备维保员、库存采购员，各司其职互不关联。',
+    roles: ['HOST', 'DISHWASHER', 'TECHNICIAN', 'INVENTORY_CLERK'],
+  },
+};
+
+export const STAFF_SKILL_TRAIT_META: Record<
+  StaffSkillTrait,
+  {
+    id: StaffSkillTrait;
+    label: string;
+    category: 'WAITER' | 'CHEF';
+    color: string;
+    description: string;
+    trainCost: number;
+  }
+> = {
+  STOCKER: {
+    id: 'STOCKER',
+    label: '摆菜切配',
+    category: 'WAITER',
+    color: '#34D399',
+    description: '从仓库取原材补给前场档口、小料台与锅底台。',
+    trainCost: 180,
+  },
+  RUNNER: {
+    id: 'RUNNER',
+    label: '上锅传菜',
+    category: 'WAITER',
+    color: '#F97316',
+    description: '记录顾客锅底、在锅底台配制锅底上桌，并协助收尾清桌。',
+    trainCost: 180,
+  },
+  SETTER: {
+    id: 'SETTER',
+    label: '摆台服务',
+    category: 'WAITER',
+    color: '#86EFAC',
+    description: '从消毒柜取餐具为餐桌摆台，并从洗消间补充消毒柜。',
+    trainCost: 180,
+  },
+  BUSSER: {
+    id: 'BUSSER',
+    label: '收桌保洁',
+    category: 'WAITER',
+    color: '#60A5FA',
+    description: '就餐中途收空盘、餐后收桌送至洗消间，维护大厅卫生。',
+    trainCost: 180,
+  },
+  HOT_CHEF: {
+    id: 'HOT_CHEF',
+    label: '热厨',
+    category: 'CHEF',
+    color: '#FB923C',
+    description: '可驻守熟食档、蒸笼海鲜、铁板烧烤、现切肉档或后场热厨间。',
+    trainCost: 240,
+  },
+  LIVE_SEAFOOD: {
+    id: 'LIVE_SEAFOOD',
+    label: '活鲜水产',
+    category: 'CHEF',
+    color: '#2DD4BF',
+    description: '可驻守海鲜档、活捞海鲜档帮忙捕捞装盘。',
+    trainCost: 240,
+  },
+  SASHIMI: {
+    id: 'SASHIMI',
+    label: '刺身日料',
+    category: 'CHEF',
+    color: '#FB7185',
+    description: '可驻守刺身日料档、潮汕生腌区现切出品。',
+    trainCost: 260,
+  },
+};
+
+export function getStaffCategory(role: StaffRole): StaffCategory {
+  if (role === 'STOCKER' || role === 'RUNNER' || role === 'SETTER' || role === 'BUSSER') {
+    return 'WAITER';
+  }
+  if (role === 'CHEF' || role === 'LIVE_MASTER' || role === 'SUSHI_CHEF') {
+    return 'CHEF';
+  }
+  return 'OTHER';
+}
+
+export function getPrimaryTraitForRole(role: StaffRole): StaffSkillTrait | null {
+  switch (role) {
+    case 'STOCKER':
+      return 'STOCKER';
+    case 'RUNNER':
+      return 'RUNNER';
+    case 'SETTER':
+      return 'SETTER';
+    case 'BUSSER':
+      return 'BUSSER';
+    case 'CHEF':
+      return 'HOT_CHEF';
+    case 'LIVE_MASTER':
+      return 'LIVE_SEAFOOD';
+    case 'SUSHI_CHEF':
+      return 'SASHIMI';
+    default:
+      return null;
+  }
+}
+
+export function getDefaultTraitsForRole(
+  role: StaffRole,
+  tier: StaffTier,
+  seedIdx = 0
+): StaffSkillTrait[] {
+  const primary = getPrimaryTraitForRole(role);
+  if (!primary) return [];
+  const cat = getStaffCategory(role);
+  const traits: StaffSkillTrait[] = [primary];
+  if (cat === 'WAITER') {
+    const waiterPool: StaffSkillTrait[] = ['STOCKER', 'RUNNER', 'SETTER', 'BUSSER'];
+    const extras = waiterPool.filter((t) => t !== primary);
+    if (tier >= 2) traits.push(extras[seedIdx % extras.length]);
+    if (tier >= 3) traits.push(extras[(seedIdx + 1) % extras.length]);
+    if (tier >= 4) traits.push(extras[(seedIdx + 2) % extras.length]);
+  } else if (cat === 'CHEF') {
+    const chefPool: StaffSkillTrait[] = ['HOT_CHEF', 'LIVE_SEAFOOD', 'SASHIMI'];
+    const extras = chefPool.filter((t) => t !== primary);
+    if (tier >= 3) traits.push(extras[seedIdx % extras.length]);
+    if (tier >= 4) traits.push(extras[(seedIdx + 1) % extras.length]);
+  }
+  return Array.from(new Set(traits));
+}
+
+export function staffHasTrait(
+  staff: { role: StaffRole; tier?: StaffTier; skillTraits?: StaffSkillTrait[] },
+  trait: StaffSkillTrait
+): boolean {
+  const traits =
+    staff.skillTraits && staff.skillTraits.length > 0
+      ? staff.skillTraits
+      : getDefaultTraitsForRole(staff.role, staff.tier ?? 1, 0);
+  return traits.includes(trait);
+}
+
+export function getRequiredTraitForStall(zoneId: BuffetZoneId): StaffSkillTrait {
+  switch (zoneId) {
+    case 'ice_seafood':
+    case 'live_seafood':
+      return 'LIVE_SEAFOOD';
+    case 'sashimi_sushi':
+    case 'raw_marinated':
+      return 'SASHIMI';
+    case 'cooked_hot':
+    case 'steam_dimsum':
+    case 'teppan_bbq':
+    case 'wagyu_carving':
+      return 'HOT_CHEF';
+    case 'hotpot_sides':
+    case 'drinks_dessert':
+    default:
+      return 'STOCKER';
+  }
+}
+
 export function createStaffCandidate(role: StaffRole, tier: StaffTier, seedIdx: number): StaffCandidate {
   const names = STAFF_NAMES[role][tier - 1];
   const name = names[seedIdx % names.length];
@@ -1809,44 +2003,47 @@ export function createStaffCandidate(role: StaffRole, tier: StaffTier, seedIdx: 
     case 'RUNNER':
       bonusValue = tier === 1 ? 0.08 : tier === 2 ? 0.18 : tier === 3 ? 0.32 : 0.5;
       bonusTitle = tier >= 3 ? '沸鼎飘香加速' : '稳妥上锅';
-      bonusDetail = `上锅后小费+${Math.round(bonusValue * 100)}%，顾客就餐满意度+${tier * 5}，翻台提速+${tier * 8}%`;
+      bonusDetail = `记锅上锅小费+${Math.round(bonusValue * 100)}%，顾客就餐满意度+${tier * 5}，并配合清桌`;
       break;
     case 'BUSSER':
       bonusValue = tier === 1 ? 1.5 : tier === 2 ? 3.5 : tier === 3 ? 6 : 10;
       bonusTitle = tier >= 3 ? '无痕除味净化' : '细致保洁';
-      bonusDetail = `每收一桌恢复卫生+${bonusValue}，同步维护卫生间洁净，减少脏桌扣分${tier * 12}%`;
+      bonusDetail = `就餐中收空盘+餐后收桌回洗消间，每桌恢复卫生+${bonusValue}`;
       break;
     case 'DISHWASHER':
       bonusValue = tier === 1 ? 1 : tier === 2 ? 2 : tier === 3 ? 3 : 5;
       bonusTitle = tier >= 3 ? '高温杀菌闪亮' : '高效洗刷';
-      bonusDetail = `单次洗净${bonusValue}套餐具，洗碗额外提升店铺卫生+${tier * 1.2}`;
+      bonusDetail = `驻守洗消间清洗脏盘，单次洗净${bonusValue}套餐具，提升卫生+${tier * 1.2}`;
       break;
     case 'SETTER':
       bonusValue = tier === 1 ? 6 : tier === 2 ? 14 : tier === 3 ? 24 : 38;
       bonusTitle = tier >= 3 ? '星级仪式摆台' : '齐整餐具';
-      bonusDetail = `单次可携${carryCapacity}套餐具，该桌顾客初始耐心+${bonusValue}%，好评小费+${tier * 6}%`;
+      bonusDetail = `从消毒柜取${carryCapacity}套餐具摆台，该桌初始耐心+${bonusValue}%`;
       break;
     case 'LIVE_MASTER':
       bonusValue = tier * 0.08;
-      bonusTitle = tier >= 3 ? '深海活鲜掌舵' : '活水暂养';
-      bonusDetail = `活捞区自动补货、持续增氧保鲜，全店海鲜原料成本 -${Math.round(bonusValue * 100)}%`;
+      bonusTitle = tier >= 3 ? '深海活鲜掌舵' : '活水捕捞';
+      bonusDetail = `驻守海鲜/活捞档帮忙捕捞，全店海鲜原材损耗 -${Math.round(bonusValue * 100)}%`;
       break;
     case 'SUSHI_CHEF':
       bonusValue = tier * 0.1;
       bonusTitle = tier >= 3 ? '极上刺身匠心' : '鲜切刺身';
-      bonusDetail = `刺身日料区自动补货，VIP 出现率 +${tier * 4}%，全店小费 +${Math.round(bonusValue * 100)}%`;
+      bonusDetail = `驻守刺身/生腌档现切出品，VIP 出现率 +${tier * 4}%，全店小费 +${Math.round(bonusValue * 100)}%`;
       break;
     case 'TECHNICIAN':
       bonusValue = tier * 1.5;
-      bonusTitle = tier >= 3 ? '零故障冷链总工' : '设施巡检';
-      bonusDetail = `自动维护设备间制冷/制冰机与卫生间洁净（每秒恢复耐久与洁净），防设施故障罚款`;
+      bonusTitle = tier >= 3 ? '零故障水电总工' : '巡检维保';
+      bonusDetail = `自动巡检设备间水电机组并维护卫生间洁净度，防停水停电与扣分`;
       break;
     case 'INVENTORY_CLERK':
       bonusValue = tier === 1 ? 0.06 : tier === 2 ? 0.12 : tier === 3 ? 0.18 : 0.25;
-      bonusTitle = tier >= 3 ? '海港大宗议价师' : '智能闭店补仓';
-      bonusDetail = `每日闭店自动补购低库存菜品与原料（次日闭店入库），采购成本 -${Math.round(bonusValue * 100)}%，营业期兼帮冷链搬运`;
+      bonusTitle = tier >= 3 ? '海港大宗议价师' : '智能采购';
+      bonusDetail = `闭店期辅助核算原材行情，采购成本 -${Math.round(bonusValue * 100)}%`;
       break;
   }
+
+  const staffCategory = getStaffCategory(role);
+  const skillTraits = getDefaultTraitsForRole(role, tier, seedIdx);
 
   return {
     candidateId: `${role}_T${tier}_${seedIdx}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -1861,27 +2058,33 @@ export function createStaffCandidate(role: StaffRole, tier: StaffTier, seedIdx: 
     bonusTitle,
     bonusDetail,
     bonusValue,
+    staffCategory,
+    skillTraits,
   };
 }
 
 export function generateCandidatePool(
   shopLevel: number,
-  unlockedZones: BuffetZoneId[] = ['ice_seafood', 'cooked_hot', 'hotpot_sides']
+  _unlockedZones: BuffetZoneId[] = ['ice_seafood', 'cooked_hot', 'hotpot_sides']
 ): StaffCandidate[] {
-  const maxTier = SHOP_LEVEL_CONFIG[shopLevel - 1].maxStaffTier;
+  const maxTier = SHOP_LEVEL_CONFIG[Math.min(Math.max(shopLevel, 1), SHOP_LEVEL_CONFIG.length) - 1].maxStaffTier;
+  // Include all 3 staff categories: WAITER (4), CHEF (3), OTHER (4)
   const roles: StaffRole[] = [
-    'HOST',
-    'CHEF',
+    // WAITER
     'STOCKER',
     'RUNNER',
-    'BUSSER',
-    'DISHWASHER',
     'SETTER',
+    'BUSSER',
+    // CHEF
+    'CHEF',
+    'LIVE_MASTER',
+    'SUSHI_CHEF',
+    // OTHER
+    'HOST',
+    'DISHWASHER',
     'TECHNICIAN',
     'INVENTORY_CLERK',
   ];
-  if (unlockedZones.includes('sashimi_sushi')) roles.push('SUSHI_CHEF');
-  if (unlockedZones.includes('live_seafood')) roles.push('LIVE_MASTER');
 
   const pool: StaffCandidate[] = [];
   roles.forEach((role, idx) => {

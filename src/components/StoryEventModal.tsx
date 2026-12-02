@@ -227,11 +227,13 @@ export function StoryEventModal({
             label={
               event.category === 'INSPECTION'
                 ? '核查'
-                : event.category === 'INCIDENT'
-                  ? '奇遇'
-                  : event.category === 'STAFF_CHAT'
-                    ? '羁绊'
-                    : '见闻'
+                : event.category === 'FESTIVAL'
+                  ? '节庆'
+                  : event.category === 'INCIDENT'
+                    ? '奇遇'
+                    : event.category === 'STAFF_CHAT'
+                      ? '羁绊'
+                      : '见闻'
             }
             size="sm"
           />
@@ -501,11 +503,13 @@ export function StoryEventModal({
                       ? '最终章抉择已落定，即将揭晓命运终章画卷'
                       : event.finishDayAfterClose
                         ? '半月联合核查完毕，确认后进入打烊结算'
-                        : event.category === 'INCIDENT'
-                          ? '事件已妥善处置，返回厅堂继续营业'
-                          : event.category === 'STAFF_CHAT'
-                            ? '店员间的默契又加深了几分'
-                            : '已自动收录至主线见闻'}
+                        : event.category === 'FESTIVAL'
+                          ? '节庆筹备方案已生效，返回厅堂喜迎八方食客'
+                          : event.category === 'INCIDENT'
+                            ? '事件已妥善处置，返回厅堂继续营业'
+                            : event.category === 'STAFF_CHAT'
+                              ? '店员间的默契又加深了几分'
+                              : '已自动收录至主线见闻'}
                   </span>
                   <button
                     type="button"
@@ -521,11 +525,13 @@ export function StoryEventModal({
                         ? '开启命运终章'
                         : event.finishDayAfterClose
                           ? '签收并结算'
-                          : event.category === 'INCIDENT'
-                            ? '回到厅堂'
-                            : event.category === 'STAFF_CHAT'
-                              ? '结束交谈'
-                              : '继续经营'}
+                          : event.category === 'FESTIVAL'
+                            ? '欢度佳节'
+                            : event.category === 'INCIDENT'
+                              ? '回到厅堂'
+                              : event.category === 'STAFF_CHAT'
+                                ? '结束交谈'
+                                : '继续经营'}
                     </span>
                   </button>
                 </>

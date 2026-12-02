@@ -49,6 +49,21 @@ interface TopHudProps {
   onOpenSystemMenu: () => void;
 }
 
+function formatCompactMoney(amount: number): string {
+  const sign = amount < 0 ? '-' : '';
+  const abs = Math.abs(amount);
+  if (abs >= 1_000_000_000) {
+    return `${sign}¥${(abs / 1_000_000_000).toFixed(2)}B`;
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}¥${(abs / 1_000_000).toFixed(2)}M`;
+  }
+  if (abs >= 1_000) {
+    return `${sign}¥${(abs / 1_000).toFixed(2)}K`;
+  }
+  return `${sign}¥${Math.floor(abs)}`;
+}
+
 export function TopHud({
   world,
   muted,
@@ -127,19 +142,22 @@ export function TopHud({
       }}
     >
       <div className="flex items-start justify-between gap-2">
-        {/* Left Floating Island: Core Business Resources & Penalty Meter */}
+        {/* Left Floating Island: Core Business Resources (Compact K/M/B Money & Streamlined Indicators) */}
         <div
           style={leftIslandStyle}
-          className="pointer-events-auto hud-float backdrop-blur-md rounded-xl px-2.5 sm:px-3.5 h-10 flex items-center gap-2 sm:gap-3 min-w-0 overflow-x-auto no-scrollbar touch-scroll"
+          className="pointer-events-auto hud-float backdrop-blur-md rounded-xl px-2.5 sm:px-3 h-10 flex items-center gap-2 sm:gap-2.5 min-w-0 overflow-x-auto no-scrollbar touch-scroll"
         >
-          <div className="flex items-center gap-1 whitespace-nowrap shrink-0" title="当前流动资金">
+          <div
+            className="flex items-center gap-1 whitespace-nowrap shrink-0"
+            title={`当前流动资金：¥${Math.floor(world.cash).toLocaleString()}`}
+          >
             <HudResourceSvgIcon kind="CASH" className="w-4 h-4 shrink-0" />
             <span
               className={`font-mono-num text-xs sm:text-sm font-bold ${
                 world.cash < 0 ? 'text-[#F87171]' : 'text-[#F6DA8D]'
               }`}
             >
-              ¥{world.cash.toLocaleString()}
+              {formatCompactMoney(world.cash)}
             </span>
           </div>
 
@@ -148,29 +166,28 @@ export function TopHud({
           <button
             type="button"
             onClick={onOpenTechTree}
-            title={`老板 Lv.${world.playerLevel} ${playerLevelTitle}（经验 ${world.playerXp}/${xpRequired}）· 门店规模 ${world.shopLevel}级店，点击查看门店升级与扩建`}
-            className="flex items-center gap-1 sm:gap-1.5 px-1 sm:px-1.5 h-8 sm:h-7 rounded-md hover:bg-[#332116] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title={`老板 Lv.${world.playerLevel} ${playerLevelTitle}（经验 ${world.playerXp}/${xpRequired}）· 门店 ${world.shopLevel}级 ${shopCfg.title}，点击查看扩建`}
+            className="flex items-center gap-1.5 px-1 h-7 rounded-md hover:bg-[#332116] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            <HudResourceSvgIcon kind="LEVEL" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="font-mono-num text-[11px] sm:text-xs font-bold text-[#FFF6E5]">
+            <HudResourceSvgIcon kind="LEVEL" className="w-3.5 h-3.5 shrink-0" />
+            <span className="font-mono-num text-xs font-bold text-[#FFF6E5]">
               Lv.{world.playerLevel}
             </span>
-            <span className="hidden sm:inline-block w-10 h-1.5 rounded-full bg-[#160c08] border border-[#6b4d31]/80 overflow-hidden shrink-0">
+            <span className="hidden sm:inline-block w-8 h-1.5 rounded-full bg-[#160c08] border border-[#6b4d31]/80 overflow-hidden shrink-0">
               <span
                 className="block h-full rounded-full bg-gradient-to-r from-[#d49a3a] to-[#fde68a]"
                 style={{ width: `${xpPercent}%` }}
               />
             </span>
-            <span className="text-[11px] font-bold text-[#E8C97A]">
-              {world.shopLevel}级店
-            </span>
           </button>
 
           <span className="h-3.5 w-px bg-[#6b4d31]/70 shrink-0" aria-hidden="true" />
 
-          <div className="flex items-center gap-1 whitespace-nowrap shrink-0" title="门店口碑（跌至 0 倒闭）">
-            <HudResourceSvgIcon kind="REPUTATION" className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-            <span className="text-[11px] text-[#C5AE92] hidden sm:inline">口碑</span>
+          <div
+            className="flex items-center gap-1 whitespace-nowrap shrink-0"
+            title={`门店口碑：${Math.round(world.reputation)}（跌至 0 倒闭）`}
+          >
+            <HudResourceSvgIcon kind="REPUTATION" className="w-3.5 h-3.5 shrink-0" />
             <span
               className={`font-mono-num text-xs font-bold ${
                 world.reputation >= 60
@@ -186,12 +203,10 @@ export function TopHud({
 
           <span className="h-3.5 w-px bg-[#6b4d31]/70 shrink-0" aria-hidden="true" />
 
-          {/* Manager Daily Mood (Influenced by Office Luxury Level) */}
           <div
             className="flex items-center gap-1 whitespace-nowrap shrink-0"
-            title={`店长今日心情：${moodMeta.label} — ${moodMeta.note}（升级豪华办公室可提高好心情概率）`}
+            title={`店长今日心情：${moodMeta.label} — ${moodMeta.note}`}
           >
-            <span className="text-[11px] text-[#C5AE92] hidden sm:inline">心情</span>
             <span className="text-xs font-bold" style={{ color: moodMeta.color }}>
               {moodMeta.label}
             </span>
@@ -199,10 +214,9 @@ export function TopHud({
 
           <span className="h-3.5 w-px bg-[#6b4d31]/70 shrink-0" aria-hidden="true" />
 
-          {/* Penalty Strikes 5-Pip Meter */}
           <div
             className="flex items-center gap-1 whitespace-nowrap shrink-0"
-            title="违规处罚记点（满 5 次吊销停业）"
+            title={`违规记点：${world.penaltyStrikes}/${world.maxPenaltyStrikes}（满 ${world.maxPenaltyStrikes} 次吊销停业）`}
           >
             <ShieldAlert
               className={`w-3.5 h-3.5 shrink-0 ${
@@ -213,19 +227,6 @@ export function TopHud({
                     : 'text-[#B59876]'
               }`}
             />
-            <div className="hidden sm:flex items-center gap-0.5">
-              {Array.from({ length: world.maxPenaltyStrikes }).map((_, idx) => {
-                const active = idx < world.penaltyStrikes;
-                return (
-                  <span
-                    key={idx}
-                    className={`w-2 h-2.5 rounded-[1px] border ${
-                      active ? 'bg-[#DC3E26] border-[#FCA5A5]' : 'bg-[#1a0f0a] border-[#6b472b]'
-                    }`}
-                  />
-                );
-              })}
-            </div>
             <span
               className={`font-mono-num text-xs font-semibold ${
                 world.penaltyStrikes >= 4
@@ -258,18 +259,18 @@ export function TopHud({
           )}
         </div>
 
-        {/* Center Floating Island (Desktop lg+): Calendar, Weather, Store Tier & Phase */}
+        {/* Center Floating Island (Desktop lg+): Concise Calendar, Weather, Store Tier & Phase */}
         <div
           style={centerIslandStyle}
-          className="pointer-events-auto hidden lg:flex hud-float backdrop-blur-md rounded-xl px-4 h-10 items-center gap-2 text-xs whitespace-nowrap shrink-0"
+          className="pointer-events-auto hidden lg:flex hud-float backdrop-blur-md rounded-xl px-3.5 h-10 items-center gap-2 text-xs whitespace-nowrap shrink-0"
         >
           <span
             className="inline-flex items-center gap-1 font-display font-bold"
             style={{ color: seasonDef.color }}
-            title={`${seasonDef.description}（食材成本 ×${seasonDef.costMultiplier}）`}
+            title={`第${world.year}年 · ${seasonDef.description}（食材成本 ×${seasonDef.costMultiplier}）`}
           >
-            <SeasonSvgIcon season={world.season} className="w-4 h-4 shrink-0" />
-            第{world.year}年·{seasonDef.shortName}
+            <SeasonSvgIcon season={world.season} className="w-3.5 h-3.5 shrink-0" />
+            {world.year}年{seasonDef.shortName}
           </span>
           <span className="text-[#7c5c38]" aria-hidden="true">
             ·
@@ -279,7 +280,7 @@ export function TopHud({
             style={{ color: weatherDef.color }}
             title={`本周天气：${weatherDef.name} — ${weatherDef.description}`}
           >
-            <WeatherSvgIcon weather={world.weather} className="w-4 h-4 shrink-0" />
+            <WeatherSvgIcon weather={world.weather} className="w-3.5 h-3.5 shrink-0" />
             {weatherDef.shortName}
           </span>
           {world.holiday !== 'NONE' && (
@@ -290,7 +291,11 @@ export function TopHud({
               <span
                 className="inline-flex items-center gap-1 font-bold"
                 style={{ color: holidayDef.color }}
-                title={`本周节庆：${holidayDef.name} — ${holidayDef.description}`}
+                title={
+                  world.activeFestivalEffect
+                    ? `本周节庆：${holidayDef.name} — ${holidayDef.description}｜已启用「${world.activeFestivalEffect.title}」`
+                    : `本周节庆：${holidayDef.name} — ${holidayDef.description}`
+                }
               >
                 <HudResourceSvgIcon kind="HOLIDAY" className="w-3.5 h-3.5 shrink-0" />
                 {holidayDef.shortName}
@@ -298,21 +303,23 @@ export function TopHud({
             </>
           )}
           <span className="text-[#7c5c38]" aria-hidden="true">
-            /
+            ·
           </span>
-          <span className="font-display font-bold text-[#FFF6E5]">
-            Lv.{world.shopLevel} {shopCfg.title}
+          <span
+            className="font-display font-bold text-[#F6DA8D]"
+            title={`当前店铺规模：${world.shopLevel}级店 · ${shopCfg.title}`}
+          >
+            {world.shopLevel}级·{shopCfg.title}
           </span>
           <span className="text-[#7c5c38]" aria-hidden="true">
             ·
           </span>
           <span className="font-mono-num font-bold text-[#EFE2D0]">
-            第{world.day}周 {clock}
+            W{world.day} {clock}
           </span>
-          <span className={`font-bold ${phaseColorClass}`}>· {phaseLabel}</span>
-          {world.phase === 'PAUSED' && (
-            <span className="font-bold text-[#FDE047]">（已暂停）</span>
-          )}
+          <span className={`font-bold ${phaseColorClass}`}>
+            {world.phase === 'PAUSED' ? '已暂停' : phaseLabel}
+          </span>
         </div>
 
         {/* Right Floating Island: Manager Medallion + Compact Quick Controls */}

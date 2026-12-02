@@ -33,64 +33,64 @@ export const MAP_EXPANSION_TIERS: Record<1 | 2 | 3 | 4 | 5, MapExpansionTierDef>
   1: {
     level: 1,
     title: '一级 · 临港初建小馆',
-    frontW: 960,
-    frontH: 640,
-    maxTables: 6,
+    frontW: 1360,
+    frontH: 900,
+    maxTables: 8,
     maxStalls: 3,
-    maxBackstageRooms: 5,
-    maxStaff: 6,
+    maxBackstageRooms: 6,
+    maxStaff: 8,
     requiredPlayerLevel: 1,
     expandCost: 0,
     closureWeeks: 0,
-    summary: '初始空地规模：前场可容纳 6 桌、3 档口、1 消毒柜、1 小料台；后场 5 间基础房位。',
+    summary: '初始核心场馆：前场 8 桌 / 3 档口（自由选位），后场 6 间等大标准房位。',
   },
   2: {
     level: 2,
     title: '二级 · 东翼鲜味食肆',
-    frontW: 1220,
-    frontH: 700,
-    maxTables: 20,
+    frontW: 1680,
+    frontH: 900,
+    maxTables: 22,
     maxStalls: 6,
-    maxBackstageRooms: 7,
-    maxStaff: 12,
+    maxBackstageRooms: 8,
+    maxStaff: 14,
     requiredPlayerLevel: 3,
-    expandCost: 850,
+    expandCost: 950,
     closureWeeks: 1,
-    summary: '停业 1 周扩建东翼：前场 20 桌 / 6 档口，后场扩至 7 间房（可增建热厨、卫生间、活鲜库）。',
+    summary: '停业 1 周向东扩展新翼：新增东翼鲜味厅（22 桌 / 6 档口），后场扩至 8 间等大房。',
   },
   3: {
     level: 3,
     title: '三级 · 南庭海宴名馆',
-    frontW: 1360,
-    frontH: 880,
+    frontW: 1680,
+    frontH: 1180,
     maxTables: 45,
     maxStalls: 9,
-    maxBackstageRooms: 8,
-    maxStaff: 18,
+    maxBackstageRooms: 9,
+    maxStaff: 20,
     requiredPlayerLevel: 6,
     expandCost: 2200,
     closureWeeks: 2,
-    summary: '停业 2 周扩建南庭：前场 45 桌 / 9 档口，后场扩至 8 间房（可增配男女淋浴与分库仓储）。',
+    summary: '停业 2 周向南扩展新翼：新增南庭海宴厅（45 桌 / 9 档口），后场扩至 9 间等大房。',
   },
   4: {
     level: 4,
     title: '四级 · 东阁御宴大厅',
-    frontW: 1520,
-    frontH: 1020,
+    frontW: 2000,
+    frontH: 1180,
     maxTables: 72,
     maxStalls: 12,
-    maxBackstageRooms: 9,
-    maxStaff: 26,
+    maxBackstageRooms: 10,
+    maxStaff: 28,
     requiredPlayerLevel: 10,
     expandCost: 4800,
     closureWeeks: 2,
-    summary: '停业 2 周扩建东阁：前场 72 桌 / 12 档口，后场扩至 9 间房，支撑全自动化拖车物流。',
+    summary: '停业 2 周向东扩展东阁：前场 72 桌 / 12 档口，解锁生腌与活捞海鲜，后场 10 间全开。',
   },
   5: {
     level: 5,
     title: '五级 · 传奇百桌沸鼎城',
-    frontW: 1680,
-    frontH: 1140,
+    frontW: 2000,
+    frontH: 1440,
     maxTables: 100,
     maxStalls: 15,
     maxBackstageRooms: 10,
@@ -98,7 +98,7 @@ export const MAP_EXPANSION_TIERS: Record<1 | 2 | 3 | 4 | 5, MapExpansionTierDef>
     requiredPlayerLevel: 14,
     expandCost: 8800,
     closureWeeks: 3,
-    summary: '停业 3 周封顶扩建：前场满编 100 桌 / 15 档口，后场 10 间全功能房！',
+    summary: '停业 3 周向南扩展大宴厅：满编 100 桌 / 15 档口（解锁现切肉档），后场 10 间全功能房！',
   },
 };
 
@@ -108,8 +108,10 @@ export function getMapExpansionTier(level: number): MapExpansionTierDef {
 }
 
 // ==========================================
-// 2. BACKSTAGE 10 ROOM SLOTS & DEFINITIONS
+// 2. BACKSTAGE 10 ROOM SLOTS & DEFINITIONS (3-Tier Room Sizes)
 // ==========================================
+
+export type BackstageRoomSizeTier = 'SMALL' | 'MEDIUM' | 'LARGE';
 
 export interface BackstageFootprintRect {
   x: number;
@@ -120,96 +122,307 @@ export interface BackstageFootprintRect {
 }
 
 export function getBackstageCorridorMaxX(shopLevel: number): number {
-  return shopLevel >= 5 ? 1136 : 936;
+  return shopLevel >= 4 ? 1536 : 1336;
 }
 
 export function getBackstageOuterMaxX(shopLevel: number): number {
-  return shopLevel >= 5 ? 1156 : 960;
+  return shopLevel >= 4 ? 1560 : 1360;
 }
 
 /**
  * Returns ONLY the unlocked backstage ground rectangles (in backstage local coords x,y where y in 0..642)
  * so locked plots remain completely hidden until unlocked by shop level upgrades.
- * The 3 south archway bridges (west x=216, center x=480, east x=744) are always unlocked and unobstructed.
+ * The 3 south archway bridges (west x=280, center x=680, east x=1080) are always unlocked and unobstructed.
  */
 export function getBackstageUnlockedFootprints(shopLevel: number): BackstageFootprintRect[] {
   const lv = Math.max(1, Math.min(5, Math.floor(shopLevel || 1)));
   const rects: BackstageFootprintRect[] = [
-    // Fixed Lv.1 North Wing (5 starter slots + central corridor) — expands east at Lv.5 for bs_10
-    { x: 0, y: 0, w: lv >= 5 ? 1156 : 960, h: 360, kind: 'NORTH_WING' },
+    // Fixed Lv.1 North Wing (6 starter slots + central corridor) — expands east at Lv.4 for bs_10
+    { x: 0, y: 0, w: lv >= 4 ? 1560 : 1360, h: 360, kind: 'NORTH_WING' },
     // 3 dedicated unobstructed archway passages connecting central corridor -> Front Hall
-    { x: 188, y: 360, w: 56, h: 282, kind: 'ARCH_BRIDGE' },
-    { x: 450, y: 360, w: 60, h: 282, kind: 'ARCH_BRIDGE' },
-    { x: 714, y: 360, w: 60, h: 282, kind: 'ARCH_BRIDGE' },
+    { x: 244, y: 360, w: 72, h: 282, kind: 'ARCH_BRIDGE' },
+    { x: 644, y: 360, w: 72, h: 282, kind: 'ARCH_BRIDGE' },
+    { x: 1044, y: 360, w: 72, h: 282, kind: 'ARCH_BRIDGE' },
   ];
   if (lv >= 2) {
-    // Lv.2 unlocks South-West (bs_6) & South-Mid-West (bs_7)
+    // Lv.2 unlocks South-West (bs_7) & South-Mid-West (bs_8)
     rects.push(
-      { x: 0, y: 360, w: 188, h: 282, kind: 'SOUTH_BAY' },
-      { x: 244, y: 360, w: 206, h: 282, kind: 'SOUTH_BAY' }
+      { x: 0, y: 360, w: 244, h: 282, kind: 'SOUTH_BAY' },
+      { x: 316, y: 360, w: 328, h: 282, kind: 'SOUTH_BAY' }
     );
   }
   if (lv >= 3) {
-    // Lv.3 unlocks South-Mid-East (bs_8)
-    rects.push({ x: 510, y: 360, w: 204, h: 282, kind: 'SOUTH_BAY' });
+    // Lv.3 unlocks South-Mid-East (bs_9)
+    rects.push({ x: 716, y: 360, w: 328, h: 282, kind: 'SOUTH_BAY' });
   }
   if (lv >= 4) {
-    // Lv.4 unlocks South-East (bs_9)
-    rects.push({ x: 774, y: 360, w: 186, h: 282, kind: 'SOUTH_BAY' });
+    // Lv.4 unlocks South-East (bs_10)
+    rects.push({ x: 1116, y: 360, w: 244, h: 282, kind: 'SOUTH_BAY' });
   }
   return rects;
 }
 
-export function createDefaultBackstageSlots(): BackstageRoomSlot[] {
-  // Fixed Lv.1 starter layout: 5 north-row room slots (y=24..274) facing central corridor (y=286..354),
-  // leaving all 3 south archway bridges (x=216, 480, 744) 100% open & unobstructed.
-  // Lv.2 unlocks bs_6 & bs_7 (south bays), Lv.3 unlocks bs_8, Lv.4 unlocks bs_9, Lv.5 unlocks bs_10 (east north wing).
-  const slots: Array<{
-    slotId: string;
-    label: string;
-    minShopLevel: number;
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    isTop: boolean;
-  }> = [
-    // Lv.1 (5 fixed starter slots along North Row)
-    { slotId: 'bs_1', label: '后场 1 号位（北一）', minShopLevel: 1, x: 24, y: 24, w: 174, h: 250, isTop: true },
-    { slotId: 'bs_2', label: '后场 2 号位（北二）', minShopLevel: 1, x: 208, y: 24, w: 174, h: 250, isTop: true },
-    { slotId: 'bs_3', label: '后场 3 号位（北三）', minShopLevel: 1, x: 392, y: 24, w: 174, h: 250, isTop: true },
-    { slotId: 'bs_4', label: '后场 4 号位（北四）', minShopLevel: 1, x: 576, y: 24, w: 174, h: 250, isTop: true },
-    { slotId: 'bs_5', label: '后场 5 号位（北五）', minShopLevel: 1, x: 760, y: 24, w: 176, h: 250, isTop: true },
-    // Lv.2 (+2 = 7 slots, South bays cleanly tucked beside West & Center archways)
-    { slotId: 'bs_6', label: '后场 6 号位（南西）', minShopLevel: 2, x: 20, y: 366, w: 162, h: 244, isTop: false },
-    { slotId: 'bs_7', label: '后场 7 号位（南偏西）', minShopLevel: 2, x: 250, y: 366, w: 194, h: 244, isTop: false },
-    // Lv.3 (+1 = 8 slots, South bay between Center & East archways)
-    { slotId: 'bs_8', label: '后场 8 号位（南偏东）', minShopLevel: 3, x: 516, y: 366, w: 192, h: 244, isTop: false },
-    // Lv.4 (+1 = 9 slots, South-East bay east of East archway)
-    { slotId: 'bs_9', label: '后场 9 号位（南东）', minShopLevel: 4, x: 780, y: 366, w: 158, h: 244, isTop: false },
-    // Lv.5 (+1 = 10 slots, North-East expansion bay)
-    { slotId: 'bs_10', label: '后场 10 号位（东翼北扩）', minShopLevel: 5, x: 960, y: 24, w: 176, h: 250, isTop: true },
-  ];
+export const BACKSTAGE_BAY_UNITS = 6;
 
-  return slots.map((s) => ({
-    slotId: s.slotId,
-    label: s.label,
-    minShopLevel: s.minShopLevel,
-    x: s.x,
-    y: s.y,
-    w: s.w,
-    h: s.h,
-    doorX: s.x + Math.round(s.w * 0.5),
-    doorY: s.isTop ? s.y + s.h : s.y,
-    roomKind: null,
-    level: 1,
-  }));
+export interface BackstageBayDef {
+  bayId: string;
+  label: string;
+  minShopLevel: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  isTop: boolean;
+}
+
+export const BACKSTAGE_BAY_DEFS: BackstageBayDef[] = [
+  // Uniform equal-size backstage rooms (all 10 rooms are identical 208×248 standard rooms!)
+  // Lv.1 (6 starter rooms along North Row across 1360px width)
+  { bayId: 'bs_1', label: '后场 1 号房（北一）', minShopLevel: 1, x: 28, y: 24, w: 208, h: 248, isTop: true },
+  { bayId: 'bs_2', label: '后场 2 号房（北二）', minShopLevel: 1, x: 248, y: 24, w: 208, h: 248, isTop: true },
+  { bayId: 'bs_3', label: '后场 3 号房（北三）', minShopLevel: 1, x: 468, y: 24, w: 208, h: 248, isTop: true },
+  { bayId: 'bs_4', label: '后场 4 号房（北四）', minShopLevel: 1, x: 688, y: 24, w: 208, h: 248, isTop: true },
+  { bayId: 'bs_5', label: '后场 5 号房（北五）', minShopLevel: 1, x: 908, y: 24, w: 208, h: 248, isTop: true },
+  { bayId: 'bs_6', label: '后场 6 号房（北六）', minShopLevel: 1, x: 1128, y: 24, w: 208, h: 248, isTop: true },
+  // Lv.2 (+2 = 8 rooms, uniform 208×248 south rooms beside West & Center archways)
+  { bayId: 'bs_7', label: '后场 7 号房（南西）', minShopLevel: 2, x: 28, y: 366, w: 208, h: 248, isTop: false },
+  { bayId: 'bs_8', label: '后场 8 号房（南偏西）', minShopLevel: 2, x: 376, y: 366, w: 208, h: 248, isTop: false },
+  // Lv.3 (+1 = 9 rooms, uniform 208×248 south room between Center & East archways)
+  { bayId: 'bs_9', label: '后场 9 号房（南偏东）', minShopLevel: 3, x: 776, y: 366, w: 208, h: 248, isTop: false },
+  // Lv.4 (+1 = 10 rooms, uniform 208×248 south-east room east of East archway)
+  { bayId: 'bs_10', label: '后场 10 号房（南东）', minShopLevel: 4, x: 1128, y: 366, w: 208, h: 248, isTop: false },
+];
+
+export function getBackstageBayDef(bayId: string): BackstageBayDef | undefined {
+  return BACKSTAGE_BAY_DEFS.find((b) => b.bayId === bayId);
+}
+
+export function getBackstageRoomUnitSpan(_kind: BackstageRoomKind): number {
+  // All backstage rooms share one uniform standard size (1 full room slot, no small/medium/large split)
+  return BACKSTAGE_BAY_UNITS;
+}
+
+export function computeBaySubRect(
+  bay: BackstageBayDef,
+  unitStart: number,
+  unitSpan: number
+): {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  doorX: number;
+  doorY: number;
+  isTop: boolean;
+} {
+  const clampedStart = Math.max(0, Math.min(BACKSTAGE_BAY_UNITS - 1, Math.floor(unitStart)));
+  const clampedEnd = Math.max(clampedStart + 1, Math.min(BACKSTAGE_BAY_UNITS, clampedStart + Math.floor(unitSpan)));
+  const rawX1 = bay.x + Math.round((bay.w * clampedStart) / BACKSTAGE_BAY_UNITS);
+  const rawX2 = bay.x + Math.round((bay.w * clampedEnd) / BACKSTAGE_BAY_UNITS);
+  const leftInset = clampedStart > 0 ? 2 : 0;
+  const rightInset = clampedEnd < BACKSTAGE_BAY_UNITS ? 2 : 0;
+  const x = rawX1 + leftInset;
+  const w = Math.max(44, rawX2 - rightInset - x);
+  const y = bay.y;
+  const h = bay.h;
+  const doorX = Math.round(x + w * 0.5);
+  const doorY = bay.isTop ? y + h : y;
+  return { x, y, w, h, doorX, doorY, isTop: bay.isTop };
+}
+
+export interface BackstageFreeSegment {
+  bayId: string;
+  bayLabel: string;
+  minShopLevel: number;
+  unitStart: number;
+  unitSpan: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  doorX: number;
+  doorY: number;
+  isTop: boolean;
+}
+
+export function getFreeSegmentsInBay(slots: BackstageRoomSlot[], bayId: string): BackstageFreeSegment[] {
+  const bay = getBackstageBayDef(bayId);
+  if (!bay) return [];
+  const occupied = new Array<boolean>(BACKSTAGE_BAY_UNITS).fill(false);
+  for (const s of slots) {
+    if (!s.roomKind) continue;
+    const sBayId = s.bayId ?? s.slotId;
+    if (sBayId !== bayId) continue;
+    const start = Math.max(0, Math.min(BACKSTAGE_BAY_UNITS - 1, s.bayUnitStart ?? 0));
+    const span = s.bayUnitSpan ?? getBackstageRoomUnitSpan(s.roomKind);
+    for (let u = start; u < Math.min(BACKSTAGE_BAY_UNITS, start + span); u++) {
+      occupied[u] = true;
+    }
+  }
+  const segments: BackstageFreeSegment[] = [];
+  let u = 0;
+  while (u < BACKSTAGE_BAY_UNITS) {
+    if (occupied[u]) {
+      u++;
+      continue;
+    }
+    const segStart = u;
+    while (u < BACKSTAGE_BAY_UNITS && !occupied[u]) u++;
+    const segSpan = u - segStart;
+    // Ignore 1-unit leftover slivers (< 2 units cannot fit even a small room)
+    if (segSpan < 2) continue;
+    const rect = computeBaySubRect(bay, segStart, segSpan);
+    segments.push({
+      bayId: bay.bayId,
+      bayLabel: bay.label,
+      minShopLevel: bay.minShopLevel,
+      unitStart: segStart,
+      unitSpan: segSpan,
+      ...rect,
+    });
+  }
+  return segments;
+}
+
+export function findBayPlacementForRoom(
+  slots: BackstageRoomSlot[],
+  shopLevel: number,
+  kind: BackstageRoomKind,
+  wx: number,
+  localY: number
+): {
+  ok: boolean;
+  bayId?: string;
+  unitStart?: number;
+  unitSpan?: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  reason?: string;
+} {
+  const unitSpan = getBackstageRoomUnitSpan(kind);
+  const bay = BACKSTAGE_BAY_DEFS.find(
+    (b) => wx >= b.x - 10 && wx <= b.x + b.w + 10 && localY >= b.y - 12 && localY <= b.y + b.h + 12
+  );
+  if (!bay) {
+    return { ok: false, x: wx - 60, y: localY - 90, w: 120, h: 180, reason: '请移动到后场可用房位区域内' };
+  }
+  if (bay.minShopLevel > shopLevel) {
+    return {
+      ok: false,
+      bayId: bay.bayId,
+      x: bay.x,
+      y: bay.y,
+      w: bay.w,
+      h: bay.h,
+      reason: `该后场房位需扩建至 Lv.${bay.minShopLevel} 解锁`,
+    };
+  }
+  const freeSegs = getFreeSegmentsInBay(slots, bay.bayId);
+  const fittingSegs = freeSegs.filter((seg) => seg.unitSpan >= unitSpan);
+  if (fittingSegs.length === 0) {
+    const def = BACKSTAGE_ROOM_DEFS[kind];
+    return {
+      ok: false,
+      bayId: bay.bayId,
+      x: bay.x,
+      y: bay.y,
+      w: bay.w,
+      h: bay.h,
+      reason: `该房位剩余空间不足以容纳 ${def.shortName}（${def.sizeLabel}）`,
+    };
+  }
+
+  // Generate clean aligned start candidates inside fitting segments so rooms pack cleanly without stranding slivers
+  const candidates: number[] = [];
+  for (const seg of fittingSegs) {
+    const segEnd = seg.unitStart + seg.unitSpan;
+    if (seg.unitSpan === BACKSTAGE_BAY_UNITS) {
+      for (let s = 0; s + unitSpan <= BACKSTAGE_BAY_UNITS; s += unitSpan) {
+        candidates.push(s);
+      }
+    } else if (seg.unitSpan >= unitSpan * 2) {
+      candidates.push(seg.unitStart, segEnd - unitSpan);
+    } else {
+      // Pack flush to the existing partition edge (segStart if touching left room, or segEnd-unitSpan if touching right room)
+      candidates.push(seg.unitStart);
+      if (segEnd - unitSpan !== seg.unitStart && segEnd === BACKSTAGE_BAY_UNITS) {
+        candidates.push(segEnd - unitSpan);
+      }
+    }
+  }
+
+  let bestStart = candidates[0];
+  let bestDist = Infinity;
+  for (const cand of candidates) {
+    const rect = computeBaySubRect(bay, cand, unitSpan);
+    const center = rect.x + rect.w * 0.5;
+    const dist = Math.abs(wx - center);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestStart = cand;
+    }
+  }
+
+  const rect = computeBaySubRect(bay, bestStart, unitSpan);
+  return {
+    ok: true,
+    bayId: bay.bayId,
+    unitStart: bestStart,
+    unitSpan,
+    x: rect.x,
+    y: rect.y,
+    w: rect.w,
+    h: rect.h,
+  };
+}
+
+export function canFitBackstageRoomAnywhere(
+  slots: BackstageRoomSlot[],
+  shopLevel: number,
+  kind: BackstageRoomKind
+): boolean {
+  const unitSpan = getBackstageRoomUnitSpan(kind);
+  for (const bay of BACKSTAGE_BAY_DEFS) {
+    if (bay.minShopLevel > shopLevel) continue;
+    const segs = getFreeSegmentsInBay(slots, bay.bayId);
+    if (segs.some((seg) => seg.unitSpan >= unitSpan)) return true;
+  }
+  return false;
+}
+
+export function getFreeBackstageUnitSummary(
+  slots: BackstageRoomSlot[],
+  shopLevel: number
+): { unlockedBays: number; freeUnits: number; totalUnits: number; builtRooms: number } {
+  const unlocked = BACKSTAGE_BAY_DEFS.filter((b) => b.minShopLevel <= shopLevel);
+  let freeUnits = 0;
+  for (const bay of unlocked) {
+    const segs = getFreeSegmentsInBay(slots, bay.bayId);
+    for (const seg of segs) freeUnits += seg.unitSpan;
+  }
+  const builtRooms = slots.filter((s) => s.roomKind !== null).length;
+  return {
+    unlockedBays: unlocked.length,
+    freeUnits,
+    totalUnits: unlocked.length * BACKSTAGE_BAY_UNITS,
+    builtRooms,
+  };
+}
+
+export function createDefaultBackstageSlots(): BackstageRoomSlot[] {
+  // Backstage starts empty; built rooms are dynamically partitioned inside unlocked BACKSTAGE_BAY_DEFS
+  return [];
 }
 
 export interface BackstageRoomDef {
   kind: BackstageRoomKind;
   name: string;
   shortName: string;
+  sizeTier: BackstageRoomSizeTier;
+  sizeScale: number; // 1/3 for SMALL, 1/2 for MEDIUM, 1/1 for LARGE
+  sizeLabel: string;
   accentColor: string;
   floorColor: string;
   buildCost: number;
@@ -223,11 +436,56 @@ export interface BackstageRoomDef {
   upgradeHint: string;
 }
 
+/**
+ * Returns the exact visual & walkable rectangle for a built backstage room slot.
+ * Shared-bay rooms store their exact partitioned sub-rect (w = 1/3, 1/2, or 1/1 of the bay width,
+ * h = full bay height, flush against the central corridor doorway).
+ */
+export function getBackstageSlotRoomRect(slot: BackstageRoomSlot): {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  doorX: number;
+  doorY: number;
+  isTop: boolean;
+} {
+  const isTop = slot.y < 300;
+  if (slot.bayId || !slot.roomKind) {
+    return {
+      x: slot.x,
+      y: slot.y,
+      w: slot.w,
+      h: slot.h,
+      doorX: slot.doorX,
+      doorY: slot.doorY,
+      isTop,
+    };
+  }
+  // Legacy fallback if an un-migrated slot is read directly
+  const bay = getBackstageBayDef(slot.slotId);
+  if (bay) {
+    return computeBaySubRect(bay, 0, getBackstageRoomUnitSpan(slot.roomKind));
+  }
+  return {
+    x: slot.x,
+    y: slot.y,
+    w: slot.w,
+    h: slot.h,
+    doorX: slot.doorX,
+    doorY: slot.doorY,
+    isTop,
+  };
+}
+
 export const BACKSTAGE_ROOM_DEFS: Record<BackstageRoomKind, BackstageRoomDef> = {
   warehouse_basic: {
     kind: 'warehouse_basic',
     name: '初级仓库',
     shortName: '初级仓库',
+    sizeTier: 'LARGE',
+    sizeScale: 1.0,
+    sizeLabel: '标准房位',
     accentColor: '#94A3B8',
     floorColor: '#293545',
     buildCost: 160,
@@ -243,6 +501,9 @@ export const BACKSTAGE_ROOM_DEFS: Record<BackstageRoomKind, BackstageRoomDef> = 
     kind: 'warehouse_ambient',
     name: '常温干货仓库',
     shortName: '常温库',
+    sizeTier: 'LARGE',
+    sizeScale: 1.0,
+    sizeLabel: '标准房位',
     accentColor: '#D97706',
     floorColor: '#3D2E1E',
     buildCost: 380,
@@ -258,6 +519,9 @@ export const BACKSTAGE_ROOM_DEFS: Record<BackstageRoomKind, BackstageRoomDef> = 
     kind: 'warehouse_live',
     name: '活鲜冷链仓库',
     shortName: '活鲜库',
+    sizeTier: 'LARGE',
+    sizeScale: 1.0,
+    sizeLabel: '标准房位',
     accentColor: '#38BDF8',
     floorColor: '#1E3A52',
     buildCost: 480,
@@ -273,6 +537,9 @@ export const BACKSTAGE_ROOM_DEFS: Record<BackstageRoomKind, BackstageRoomDef> = 
     kind: 'office',
     name: '店长办公室',
     shortName: '办公室',
+    sizeTier: 'LARGE',
+    sizeScale: 1.0,
+    sizeLabel: '标准房位',
     accentColor: '#E8C97A',
     floorColor: '#3D2A20',
     buildCost: 180,
@@ -289,6 +556,9 @@ export const BACKSTAGE_ROOM_DEFS: Record<BackstageRoomKind, BackstageRoomDef> = 
     kind: 'dish_washroom',
     name: '餐具洗消间',
     shortName: '洗消间',
+    sizeTier: 'LARGE',
+    sizeScale: 1.0,
+    sizeLabel: '标准房位',
     accentColor: '#67E8F9',
     floorColor: '#254552',
     buildCost: 200,
@@ -304,6 +574,9 @@ export const BACKSTAGE_ROOM_DEFS: Record<BackstageRoomKind, BackstageRoomDef> = 
     kind: 'equipment_room',
     name: '水电设备间',
     shortName: '设备间',
+    sizeTier: 'LARGE',
+    sizeScale: 1.0,
+    sizeLabel: '标准房位',
     accentColor: '#FBBF24',
     floorColor: '#2E3440',
     buildCost: 220,
@@ -319,6 +592,9 @@ export const BACKSTAGE_ROOM_DEFS: Record<BackstageRoomKind, BackstageRoomDef> = 
     kind: 'dormitory',
     name: '员工宿舍',
     shortName: '员工宿舍',
+    sizeTier: 'LARGE',
+    sizeScale: 1.0,
+    sizeLabel: '标准房位',
     accentColor: '#F472B6',
     floorColor: '#462D38',
     buildCost: 180,
@@ -335,6 +611,9 @@ export const BACKSTAGE_ROOM_DEFS: Record<BackstageRoomKind, BackstageRoomDef> = 
     kind: 'hot_kitchen',
     name: '热厨出品间',
     shortName: '热厨间',
+    sizeTier: 'LARGE',
+    sizeScale: 1.0,
+    sizeLabel: '标准房位',
     accentColor: '#FB923C',
     floorColor: '#4B2A1F',
     buildCost: 340,
@@ -350,6 +629,9 @@ export const BACKSTAGE_ROOM_DEFS: Record<BackstageRoomKind, BackstageRoomDef> = 
     kind: 'restroom',
     name: '顾客卫生间',
     shortName: '卫生间',
+    sizeTier: 'LARGE',
+    sizeScale: 1.0,
+    sizeLabel: '标准房位',
     accentColor: '#2DD4BF',
     floorColor: '#264642',
     buildCost: 240,
@@ -365,6 +647,9 @@ export const BACKSTAGE_ROOM_DEFS: Record<BackstageRoomKind, BackstageRoomDef> = 
     kind: 'shower_room',
     name: '员工淋浴间',
     shortName: '淋浴间',
+    sizeTier: 'LARGE',
+    sizeScale: 1.0,
+    sizeLabel: '标准房位',
     accentColor: '#38BDF8',
     floorColor: '#243B55',
     buildCost: 220,
@@ -385,51 +670,16 @@ export function getDormitorySatisfactionBonus(level: 1 | 2 | 3): number {
 }
 
 // ==========================================
-// 3. FRONT-HALL 15 FIXED STALL PADS & 10 STALL TYPES
-// Lv.1=3 pads, Lv.2=6 pads, Lv.3=9 pads, Lv.4=12 pads, Lv.5=15 pads
+// 3. FRONT-HALL FREE-PLACEMENT STALLS & 10 STALL TYPES
+// Lv.1=3 max, Lv.2=6 max, Lv.3=9 max, Lv.4=12 max, Lv.5=15 max
 // ==========================================
 
-export function createDefaultFrontStalls(): FrontStallSlot[] {
-  const defs: Array<{
-    padId: string;
-    label: string;
-    minShopLevel: number;
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    orientation: 'HORIZONTAL' | 'VERTICAL';
-  }> = [
-    // Lv.1 (3 pads along north wall)
-    { padId: 'stall_1', label: '1号 · 北厅西档口', minShopLevel: 1, x: 150, y: 120, w: 204, h: 64, orientation: 'HORIZONTAL' },
-    { padId: 'stall_2', label: '2号 · 北厅中档口', minShopLevel: 1, x: 386, y: 120, w: 204, h: 64, orientation: 'HORIZONTAL' },
-    { padId: 'stall_3', label: '3号 · 北厅东档口', minShopLevel: 1, x: 622, y: 120, w: 204, h: 64, orientation: 'HORIZONTAL' },
-    // Lv.2 (+3 = 6 pads, East wing)
-    { padId: 'stall_4', label: '4号 · 东翼北档口', minShopLevel: 2, x: 868, y: 120, w: 204, h: 64, orientation: 'HORIZONTAL' },
-    { padId: 'stall_5', label: '5号 · 东廊上档口', minShopLevel: 2, x: 1106, y: 210, w: 90, h: 156, orientation: 'VERTICAL' },
-    { padId: 'stall_6', label: '6号 · 东廊下档口', minShopLevel: 2, x: 1106, y: 396, w: 90, h: 156, orientation: 'VERTICAL' },
-    // Lv.3 (+3 = 9 pads, West & South-East)
-    { padId: 'stall_7', label: '7号 · 西廊北档口', minShopLevel: 3, x: 24, y: 220, w: 90, h: 156, orientation: 'VERTICAL' },
-    { padId: 'stall_8', label: '8号 · 西廊中档口', minShopLevel: 3, x: 24, y: 406, w: 90, h: 156, orientation: 'VERTICAL' },
-    { padId: 'stall_9', label: '9号 · 东廊南档口', minShopLevel: 3, x: 1246, y: 584, w: 90, h: 156, orientation: 'VERTICAL' },
-    // Lv.4 (+3 = 12 pads, South wing)
-    { padId: 'stall_10', label: '10号 · 东阁旗舰档', minShopLevel: 4, x: 1406, y: 210, w: 90, h: 156, orientation: 'VERTICAL' },
-    { padId: 'stall_11', label: '11号 · 东阁南明档', minShopLevel: 4, x: 1406, y: 420, w: 90, h: 156, orientation: 'VERTICAL' },
-    { padId: 'stall_12', label: '12号 · 南庭西档口', minShopLevel: 4, x: 260, y: 920, w: 210, h: 64, orientation: 'HORIZONTAL' },
-    // Lv.5 (+3 = 15 pads, Grand Citadel)
-    { padId: 'stall_13', label: '13号 · 南庭中档口', minShopLevel: 5, x: 520, y: 1036, w: 220, h: 64, orientation: 'HORIZONTAL' },
-    { padId: 'stall_14', label: '14号 · 南庭东档口', minShopLevel: 5, x: 790, y: 1036, w: 220, h: 64, orientation: 'HORIZONTAL' },
-    { padId: 'stall_15', label: '15号 · 东殿主明档', minShopLevel: 5, x: 1564, y: 620, w: 90, h: 168, orientation: 'VERTICAL' },
-  ];
+export const DEFAULT_STALL_WIDTH = 128;
+export const DEFAULT_STALL_HEIGHT = 42;
 
-  return defs.map((d) => ({
-    ...d,
-    zoneId: null,
-    level: 1,
-    rawBuffer: 0,
-    dishConfigs: [],
-    assignedStaffIds: [],
-  }));
+export function createDefaultFrontStalls(): FrontStallSlot[] {
+  // Stalls are freely placed in the front hall during PREP (no fixed pads!)
+  return [];
 }
 
 export type StallServiceMode = 'CATCH_STAFF' | 'SELF_SERVE' | 'HOT_KITCHEN' | 'CHEF_PRODUCE';
@@ -438,6 +688,7 @@ export interface StallTypeDef {
   id: BuffetZoneId;
   name: string;
   shortName: string;
+  minShopLevel: 1 | 2 | 3 | 4 | 5;
   serviceMode: StallServiceMode;
   serviceModeLabel: string;
   preferredRoles: StaffRole[];
@@ -456,6 +707,7 @@ export const STALL_TYPE_DEFS: Record<BuffetZoneId, StallTypeDef> = {
     id: 'ice_seafood',
     name: '海鲜档',
     shortName: '海鲜档',
+    minShopLevel: 1,
     serviceMode: 'CATCH_STAFF',
     serviceModeLabel: '需固定员工帮忙捕捞海鲜',
     preferredRoles: ['LIVE_MASTER', 'STOCKER'],
@@ -472,6 +724,7 @@ export const STALL_TYPE_DEFS: Record<BuffetZoneId, StallTypeDef> = {
     id: 'hotpot_sides',
     name: '配菜档',
     shortName: '配菜档',
+    minShopLevel: 1,
     serviceMode: 'SELF_SERVE',
     serviceModeLabel: '顾客自取消耗 · 员工正常补货',
     preferredRoles: ['STOCKER'],
@@ -488,6 +741,7 @@ export const STALL_TYPE_DEFS: Record<BuffetZoneId, StallTypeDef> = {
     id: 'drinks_dessert',
     name: '饮品/水果档',
     shortName: '饮品水果',
+    minShopLevel: 1,
     serviceMode: 'SELF_SERVE',
     serviceModeLabel: '顾客自取消耗 · 员工正常补货',
     preferredRoles: ['STOCKER'],
@@ -504,6 +758,7 @@ export const STALL_TYPE_DEFS: Record<BuffetZoneId, StallTypeDef> = {
     id: 'cooked_hot',
     name: '熟食热菜档',
     shortName: '熟食档',
+    minShopLevel: 2,
     serviceMode: 'HOT_KITCHEN',
     serviceModeLabel: '由后场热厨在营业中现烹供应',
     preferredRoles: ['CHEF'],
@@ -516,26 +771,11 @@ export const STALL_TYPE_DEFS: Record<BuffetZoneId, StallTypeDef> = {
     accentColor: '#F97316',
     description: '展示保温热菜熟食，必须先在后场建造「热厨出品间」并在营业期实时烹制产出。',
   },
-  sashimi_sushi: {
-    id: 'sashimi_sushi',
-    name: '刺身日料档',
-    shortName: '刺身日料',
-    serviceMode: 'CHEF_PRODUCE',
-    serviceModeLabel: '需固定厨师按时间消耗原材生产',
-    preferredRoles: ['SUSHI_CHEF', 'CHEF'],
-    buildCost: 420,
-    upgradeCosts: [680, 1280],
-    powerDemandByLevel: [5, 8, 12],
-    maxDishesByLevel: [2, 3, 5],
-    maxStaffByLevel: [1, 2, 3],
-    rawMaterialId: 'seafood_live',
-    accentColor: '#FB7185',
-    description: '厚切三文鱼、蓝鳍大腹与手卷寿司明档，需驻场厨师按时间现切产出。',
-  },
   steam_dimsum: {
     id: 'steam_dimsum',
     name: '蒸笼海鲜档',
     shortName: '蒸笼海鲜',
+    minShopLevel: 2,
     serviceMode: 'CHEF_PRODUCE',
     serviceModeLabel: '需固定厨师按时间消耗原材生产',
     preferredRoles: ['CHEF'],
@@ -552,6 +792,7 @@ export const STALL_TYPE_DEFS: Record<BuffetZoneId, StallTypeDef> = {
     id: 'teppan_bbq',
     name: '铁板烧烤档',
     shortName: '铁板烧烤',
+    minShopLevel: 3,
     serviceMode: 'CHEF_PRODUCE',
     serviceModeLabel: '需固定厨师按时间消耗原材生产',
     preferredRoles: ['CHEF'],
@@ -564,26 +805,28 @@ export const STALL_TYPE_DEFS: Record<BuffetZoneId, StallTypeDef> = {
     accentColor: '#EF4444',
     description: '铁板法式羊排、炭烤海鲜串与黑松露鹅肝，需驻场厨师现煎现烤产出。',
   },
-  live_seafood: {
-    id: 'live_seafood',
-    name: '活捞海鲜档',
-    shortName: '活捞海鲜',
-    serviceMode: 'CATCH_STAFF',
-    serviceModeLabel: '需固定员工帮忙捕捞活鲜',
-    preferredRoles: ['LIVE_MASTER'],
-    buildCost: 560,
-    upgradeCosts: [880, 1620],
-    powerDemandByLevel: [7, 11, 16],
-    maxDishesByLevel: [2, 3, 4],
+  sashimi_sushi: {
+    id: 'sashimi_sushi',
+    name: '刺身日料档',
+    shortName: '刺身日料',
+    minShopLevel: 3,
+    serviceMode: 'CHEF_PRODUCE',
+    serviceModeLabel: '需固定厨师按时间消耗原材生产',
+    preferredRoles: ['SUSHI_CHEF', 'CHEF'],
+    buildCost: 420,
+    upgradeCosts: [680, 1280],
+    powerDemandByLevel: [5, 8, 12],
+    maxDishesByLevel: [2, 3, 5],
     maxStaffByLevel: [1, 2, 3],
     rawMaterialId: 'seafood_live',
-    accentColor: '#2DD4BF',
-    description: '透明海水暂养缸，供应波士顿龙虾、鲜活大鲍鱼与帝王蟹，需固定水产员捕捞。',
+    accentColor: '#FB7185',
+    description: '厚切三文鱼、蓝鳍大腹与手卷寿司明档，需驻场厨师按时间现切产出。',
   },
   raw_marinated: {
     id: 'raw_marinated',
     name: '潮汕生腌区',
     shortName: '生腌区',
+    minShopLevel: 4,
     serviceMode: 'CHEF_PRODUCE',
     serviceModeLabel: '需固定厨师按时间消耗原材生产',
     preferredRoles: ['SUSHI_CHEF', 'CHEF'],
@@ -596,10 +839,28 @@ export const STALL_TYPE_DEFS: Record<BuffetZoneId, StallTypeDef> = {
     accentColor: '#06B6D4',
     description: '冰浸生腌膏蟹与花雕熟醉罗氏虾，需驻场厨师按时间消耗原材腌制出品。',
   },
+  live_seafood: {
+    id: 'live_seafood',
+    name: '活捞海鲜档',
+    shortName: '活捞海鲜',
+    minShopLevel: 4,
+    serviceMode: 'CATCH_STAFF',
+    serviceModeLabel: '需固定员工帮忙捕捞活鲜',
+    preferredRoles: ['LIVE_MASTER'],
+    buildCost: 560,
+    upgradeCosts: [880, 1620],
+    powerDemandByLevel: [7, 11, 16],
+    maxDishesByLevel: [2, 3, 4],
+    maxStaffByLevel: [1, 2, 3],
+    rawMaterialId: 'seafood_live',
+    accentColor: '#2DD4BF',
+    description: '透明海水暂养缸，供应波士顿龙虾、鲜活大鲍鱼与帝王蟹，需固定水产员捕捞。',
+  },
   wagyu_carving: {
     id: 'wagyu_carving',
     name: '现切肉档',
     shortName: '现切档',
+    minShopLevel: 5,
     serviceMode: 'CHEF_PRODUCE',
     serviceModeLabel: '需固定厨师按时间消耗原材生产',
     preferredRoles: ['CHEF'],

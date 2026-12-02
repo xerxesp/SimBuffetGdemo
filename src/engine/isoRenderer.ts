@@ -1,6 +1,9 @@
 import {
+  BACKSTAGE_BAY_DEFS,
   BACKSTAGE_ROOM_DEFS,
   getBackstageOuterMaxX,
+  getBackstageSlotRoomRect,
+  getFreeSegmentsInBay,
   STALL_TYPE_DEFS,
 } from '../data/buildingConfig';
 import {
@@ -27,8 +30,12 @@ import {
 } from './isoCharacterArt';
 import {
   drawIsoBackstageRoomProps,
+  drawIsoBuildGhostSprite,
+  drawIsoFrontFixture,
   drawIsoHotpotTable,
+  drawIsoModularBackstageRoomProps,
   drawIsoReceptionDesk,
+  drawIsoServiceCart,
   drawIsoTextTag,
   drawIsoZonePad,
 } from './isoFurnitureArt';
@@ -160,16 +167,18 @@ export function getIsoViewportTransform(
   backingWidth: number,
   backingHeight: number,
   camera?: SceneCamera,
-  shopLevel = 1
+  _shopLevel = 1
 ): CanvasViewportTransform {
-  const m = getIsoMapMetrics(shopLevel);
-  const baseScale = Math.min(backingWidth / m.boundsW, backingHeight / m.boundsH) * 1.03;
-  const zoom = camera ? Math.max(0.65, Math.min(2.6, camera.zoom)) : 1;
+  // Always anchor world-to-screen scale & origin to Lv.1 so shop expansion is true additive wing expansion
+  // (existing rooms, tables, stalls & characters never shrink or warp as new wings open outward!)
+  const ref = getIsoMapMetrics(1);
+  const baseScale = Math.min(backingWidth / ref.boundsW, backingHeight / ref.boundsH) * 1.03;
+  const zoom = camera ? Math.max(0.48, Math.min(2.6, camera.zoom)) : 1;
   const scale = baseScale * zoom;
   const panX = camera ? camera.panX : 0;
   const panY = camera ? camera.panY : 0;
-  const offsetX = backingWidth / 2 - (m.centerX + panX) * scale;
-  const offsetY = backingHeight / 2 - (m.centerY + panY) * scale;
+  const offsetX = backingWidth / 2 - (ref.centerX + panX) * scale;
+  const offsetY = backingHeight / 2 - (ref.centerY + panY) * scale;
   return { scale, offsetX, offsetY };
 }
 
@@ -419,7 +428,10 @@ export function renderUnifiedIsoCanvas(
   }
   const buildSlotsKey = world.build
     ? world.build.backstageSlots
-        .map((s) => `${s.minShopLevel <= world.shopLevel ? 1 : 0}:${s.roomKind ?? '_'}:${s.level}`)
+        .map(
+          (s) =>
+            `${s.slotId}:${s.bayId ?? ''}:${s.bayUnitStart ?? 0}:${s.bayUnitSpan ?? 6}:${s.roomKind ?? '_'}:${s.level}`
+        )
         .join(',')
     : 'legacy';
   const hasAnimatedFloor = world.weather === 'RAINY' || world.weather === 'TYPHOON';
@@ -443,7 +455,7 @@ export function renderUnifiedIsoCanvas(
     timeBucket,
   ].join('|');
 
-  const useModularBackstage = Boolean(world.build && world.build.backstageSlots.length > 0);
+  const useModularBackstage = Boolean(world.build);
   const builtBackstageSlots = useModularBackstage
     ? world.build!.backstageSlots.filter(
         (s) => s.minShopLevel <= world.shopLevel && s.roomKind !== null
@@ -476,7 +488,8 @@ export function renderUnifiedIsoCanvas(
           UNIFIED_MIN_Y,
           UNIFIED_MAX_X,
           world.shopLevel,
-          useModularBackstage
+          useModularBackstage,
+          BACKSTAGE_OFFSET_Y
         );
         drawIsoSceneFloors(
           sctx,
@@ -524,102 +537,86 @@ export function renderUnifiedIsoCanvas(
   const items: DepthItem[] = [];
 
   // 5.0 Depth-Sorted Interior Backstage Partition Walls & Front-Back Grand Partition Wall
+  const frontBackSpanX = Math.min(frontW, getBackstageOuterMaxX(world.shopLevel));
   items.push(
     ...collectIsoInteriorWallDepthItems(
       ctx,
       UNIFIED_MIN_Y,
       BACKSTAGE_OFFSET_Y,
       useModularBackstage,
-      builtBackstageSlots
+      builtBackstageSlots,
+      frontBackSpanX,
+      frontW,
+      frontH,
+      world.shopLevel
     )
   );
 
-  // 5A. Backstage Rooms (Modular 10-Slot Build System OR Legacy 7 Rooms)
-  if (world.build && world.build.backstageSlots.length > 0) {
+  // 5A. Backstage Rooms (Modular Shared-Bay Build System: Small 1/3, Medium 1/2, Large 1/1)
+  if (world.build) {
     const buildState = world.build;
+    // Free sub-segments inside unlocked bays show a crisp '+' medallion during PREP / hover
+    for (const bay of BACKSTAGE_BAY_DEFS) {
+      if (bay.minShopLevel > world.shopLevel) continue;
+      const freeSegs = getFreeSegmentsInBay(buildState.backstageSlots, bay.bayId);
+      for (const seg of freeSegs) {
+        const swy = seg.y + BACKSTAGE_OFFSET_Y;
+        const scx = seg.x + seg.w * 0.5;
+        const scy = swy + seg.h * 0.5;
+        const isSegHov =
+          hoverPos !== null &&
+          hoverPos.x >= seg.x &&
+          hoverPos.x <= seg.x + seg.w &&
+          hoverPos.y >= swy &&
+          hoverPos.y <= swy + seg.h;
+        if (world.phase === 'PREP' || isSegHov) {
+          items.push({
+            depth: -88000 + scx + scy,
+            draw: () => {
+              const pCenter = worldToIso(scx, scy, 8);
+              drawBuildPlusMedallion(ctx, pCenter.x, pCenter.y, isSegHov, 'BACKSTAGE');
+            },
+          });
+        }
+      }
+    }
+
     const renderedNpcIds = new Set<string>();
     for (const slot of buildState.backstageSlots) {
-      if (slot.minShopLevel > world.shopLevel) continue;
-      const rwy = slot.y + BACKSTAGE_OFFSET_Y;
-      const cx = slot.x + slot.w * 0.5;
-      const cy = rwy + slot.h * 0.5;
-      const isHov =
+      if (slot.minShopLevel > world.shopLevel || !slot.roomKind) continue;
+      const r = getBackstageSlotRoomRect(slot);
+      const rwy = r.y + BACKSTAGE_OFFSET_Y;
+      const cx = r.x + r.w * 0.5;
+      const cy = rwy + r.h * 0.5;
+      const isSlotHov =
         hoverPos !== null &&
-        hoverPos.x >= slot.x &&
-        hoverPos.x <= slot.x + slot.w &&
+        hoverPos.x >= r.x &&
+        hoverPos.x <= r.x + r.w &&
         hoverPos.y >= rwy &&
-        hoverPos.y <= rwy + slot.h;
+        hoverPos.y <= rwy + r.h;
       items.push({
-        depth: slot.roomKind ? cx + cy : -88000 + cx + cy,
+        depth: cx + cy,
         draw: () => {
-          const pCenter = worldToIso(cx, cy, slot.roomKind ? 32 : 8);
-          if (!slot.roomKind) {
-            // Req 5: Unlocked empty backstage slot shows ONLY a clean build '+' button (no room, no text box)
-            if (world.phase === 'PREP' || isHov) {
-              drawBuildPlusMedallion(ctx, pCenter.x, pCenter.y, isHov, 'BACKSTAGE');
-            }
-            return;
-          }
-          if (slot.roomKind === 'warehouse_basic' || slot.roomKind === 'warehouse_ambient') {
-            drawSimpleIsoBox(ctx, slot.x + 26, rwy + 40, 44, 28, 28, '#D6B082', '#9F7448', '#7C5835');
-            drawSimpleIsoBox(ctx, slot.x + 86, rwy + 42, 46, 30, 32, '#C89E6E', '#8F673D', '#6D4C2B');
-            drawSimpleIsoBox(ctx, slot.x + 36, rwy + 112, 54, 28, 20, '#E2C39B', '#B08556', '#88633C');
-          } else if (slot.roomKind === 'warehouse_live') {
-            drawSimpleIsoBox(ctx, slot.x + 24, rwy + 38, 120, 44, 28, '#67E8F9', '#0E7490', '#155E75');
-            drawSimpleIsoBox(ctx, slot.x + 30, rwy + 108, 108, 42, 22, '#38BDF8', '#0369A1', '#075985');
-          } else if (slot.roomKind === 'dish_washroom') {
-            const isAuto = buildState.logistics.autoDishwasher;
-            drawSimpleIsoBox(
-              ctx,
-              slot.x + 24,
-              rwy + 42,
-              118,
-              40,
-              isAuto ? 32 : 24,
-              isAuto ? '#A5F3FC' : '#CBD5E1',
-              isAuto ? '#0284C7' : '#64748B',
-              isAuto ? '#0369A1' : '#475569'
-            );
-            drawSimpleIsoBox(ctx, slot.x + 34, rwy + 114, 92, 34, 18, '#E2E8F0', '#94A3B8', '#64748B');
-          } else if (slot.roomKind === 'hot_kitchen') {
-            drawSimpleIsoBox(ctx, slot.x + 24, rwy + 42, 118, 42, 26, '#FDBA74', '#C2410C', '#9A3412');
-            drawSimpleIsoBox(ctx, slot.x + 38, rwy + 116, 94, 34, 20, '#E2E8F0', '#94A3B8', '#64748B');
-          } else if (slot.roomKind === 'office') {
-            const deskTop = slot.level >= 3 ? '#F6D379' : slot.level === 2 ? '#B47B47' : '#8E623C';
-            drawSimpleIsoBox(ctx, slot.x + 34, rwy + 72, 92, 46, 22, deskTop, '#6E4526', '#4E3019');
-            drawSimpleIsoBox(ctx, slot.x + 24, rwy + 28, 118, 22, 36, '#7C4D2B', '#5C371D', '#422614');
-          } else if (slot.roomKind === 'equipment_room') {
-            drawSimpleIsoBox(ctx, slot.x + 24, rwy + 42, 54, 42, 34, '#FDE047', '#CA8A04', '#854D0E');
-            drawSimpleIsoBox(ctx, slot.x + 92, rwy + 48, 52, 42, 30, '#38BDF8', '#0284C7', '#0369A1');
-          } else if (slot.roomKind === 'dormitory') {
-            drawSimpleIsoBox(ctx, slot.x + 24, rwy + 42, 54, 72, 22, '#FDE68A', '#B45309', '#92400E');
-            drawSimpleIsoBox(ctx, slot.x + 94, rwy + 42, 54, 72, 22, '#FDE68A', '#B45309', '#92400E');
-          } else if (slot.roomKind === 'restroom') {
-            drawSimpleIsoBox(ctx, slot.x + 24, rwy + 40, 44, 48, 30, '#99F6E4', '#0F766E', '#115E59');
-            drawSimpleIsoBox(ctx, slot.x + 86, rwy + 40, 44, 48, 30, '#99F6E4', '#0F766E', '#115E59');
-          } else {
-            drawSimpleIsoBox(
-              ctx,
-              slot.x + 28,
-              rwy + 44,
-              108,
-              46,
-              32,
-              '#BAE6FD',
-              '#0284C7',
-              '#0369A1'
-            );
-          }
+          const pCenter = worldToIso(cx, cy, 32);
+          drawIsoModularBackstageRoomProps(
+            ctx,
+            slot,
+            r,
+            world,
+            timeSec,
+            isSlotHov,
+            BACKSTAGE_OFFSET_Y
+          );
 
           // Special Staff NPC in matching built backstage room (keep Special NPC name tag per Req 4)
-          const roomNpcId = getBackstageSlotSpecialNpcId(slot.roomKind);
+          const roomNpcId = slot.roomKind ? getBackstageSlotSpecialNpcId(slot.roomKind) : null;
           if (roomNpcId && !renderedNpcIds.has(roomNpcId)) {
             const npcBond = world.specialStaffBonds[roomNpcId];
             if (npcBond && !npcBond.recruited && !world.mainStoryCompleted) {
               renderedNpcIds.add(roomNpcId);
               const npcDef = getSpecialStaffDef(roomNpcId);
-              const npcWx = slot.x + slot.w * 0.72;
-              const npcWy = rwy + slot.h * 0.62;
+              const npcWx = r.x + r.w * 0.7;
+              const npcWy = rwy + r.h * 0.65;
               const preset = getStaffVisualPreset(npcDef.role);
               drawIsoCharacter(ctx, {
                 wx: npcWx,
@@ -720,10 +717,10 @@ export function renderUnifiedIsoCanvas(
     draw: () => drawIsoReceptionDesk(ctx, world, recHover),
   });
 
-  // 5D. Fixed Front-Hall Stall Pads (Modular 3 -> 15 pads OR legacy visiblePads)
-  if (world.build && world.build.frontStalls.length > 0) {
+  // 5D. Free-Placed Built Front-Hall Stalls (no fixed empty '+' pads!)
+  if (world.build) {
     for (const stall of world.build.frontStalls) {
-      if (stall.minShopLevel > world.shopLevel) continue;
+      if (!stall.zoneId) continue;
       const isHov =
         hoverPos !== null &&
         hoverPos.x >= stall.x &&
@@ -743,41 +740,25 @@ export function renderUnifiedIsoCanvas(
         purchaseCost: 0,
         buildDays: 0,
       };
-      const mappedZone =
-        stall.zoneId === 'raw_marinated'
-          ? 'ice_seafood'
-          : stall.zoneId === 'wagyu_carving'
-            ? 'teppan_bbq'
-            : stall.zoneId;
       items.push({
-        depth: stall.zoneId
-          ? stall.x + stall.w * 0.5 + (stall.y + stall.h * 0.5)
-          : -99999 + stall.x + stall.y,
+        depth: stall.x + stall.w * 0.5 + (stall.y + stall.h * 0.5),
         draw: () => {
           drawIsoZonePad(
             ctx,
             synthPad,
-            mappedZone,
+            stall.zoneId,
             world,
             timeSec,
             isHov,
             'PURCHASED',
             null
           );
-          const pTop = worldToIso(stall.x + stall.w * 0.5, stall.y + stall.h * 0.5, stall.zoneId ? 38 : 6);
-          if (!stall.zoneId) {
-            // Req 3: Buildable stall pad shows ONLY a crisp '+' circular icon medallion (zero text)
-            if (world.phase === 'PREP' || isHov) {
-              drawBuildPlusMedallion(ctx, pTop.x, pTop.y, isHov, 'FRONT');
-            }
-          } else {
-            // Req 2: Built stall shows ONLY a floating stock bar (no level text, no stock text)
-            const sDef = STALL_TYPE_DEFS[stall.zoneId];
-            const totalStock = stall.dishConfigs.reduce((s, d) => s + d.currentStock, 0);
-            const totalCap = Math.max(1, stall.dishConfigs.reduce((s, d) => s + d.targetStock, 0));
-            const needsStaff = sDef.serviceMode !== 'SELF_SERVE' && stall.assignedStaffIds.length === 0;
-            drawFloatingStockBar(ctx, pTop.x, pTop.y - 6, totalStock / totalCap, 48, needsStaff);
-          }
+          const pTop = worldToIso(stall.x + stall.w * 0.5, stall.y + stall.h * 0.5, 38);
+          const sDef = STALL_TYPE_DEFS[stall.zoneId!];
+          const totalStock = stall.dishConfigs.reduce((s, d) => s + d.currentStock, 0);
+          const totalCap = Math.max(1, stall.dishConfigs.reduce((s, d) => s + d.targetStock, 0));
+          const needsStaff = sDef.serviceMode !== 'SELF_SERVE' && stall.assignedStaffIds.length === 0;
+          drawFloatingStockBar(ctx, pTop.x, pTop.y - 6, totalStock / totalCap, 48, needsStaff);
         },
       });
     }
@@ -801,37 +782,15 @@ export function renderUnifiedIsoCanvas(
   // 5D2. Free-Placed Customer Fixtures (消毒柜 STERILIZER / 小料台 SAUCE_BAR / 锅底台 BROTH_COUNTER)
   if (world.build && world.build.frontFixtures.length > 0) {
     for (const fx of world.build.frontFixtures) {
+      const isFxHov =
+        hoverPos !== null &&
+        Math.abs(hoverPos.x - fx.x) <= 34 &&
+        Math.abs(hoverPos.y - fx.y) <= 26;
       items.push({
         depth: fx.x + fx.y,
         draw: () => {
           const ratio = Math.max(0, Math.min(1, fx.stock / Math.max(1, fx.maxStock)));
-          if (fx.kind === 'STERILIZER') {
-            // Gleaming stainless steel UV dish sterilizer cabinet
-            drawSimpleIsoBox(ctx, fx.x - 24, fx.y - 18, 48, 36, 36, '#E2E8F0', '#94A3B8', '#64748B');
-            drawSimpleIsoBox(ctx, fx.x - 18, fx.y - 12, 36, 24, 37.5, '#A5F3FC', '#38BDF8', '#0284C7');
-          } else if (fx.kind === 'BROTH_COUNTER') {
-            // Cast-iron & brass twin-pot hotpot broth station (红油麻辣锅 + 黄金鲜菌锅)
-            drawSimpleIsoBox(ctx, fx.x - 28, fx.y - 19, 56, 38, 26, '#57534E', '#292524', '#1C1917', '#A8A29E');
-            drawSimpleIsoBox(ctx, fx.x - 25, fx.y - 16, 50, 32, 28, '#D97706', '#B45309', '#78350F');
-            // Twin simmering broth cauldrons
-            drawSimpleIsoBox(ctx, fx.x - 20, fx.y - 11, 18, 22, 31.5, '#DC2626', '#991B1B', '#7F1D1D', '#FCA5A5');
-            drawSimpleIsoBox(ctx, fx.x + 2, fx.y - 11, 18, 22, 31.5, '#F59E0B', '#B45309', '#92400E', '#FDE68A');
-            // Subtle warm rising steam shimmer
-            const pulse = 0.25 + 0.15 * Math.sin(timeSec * 4.2 + fx.x);
-            const sp = worldToIso(fx.x, fx.y, 34);
-            ctx.save();
-            ctx.fillStyle = `rgba(255, 237, 213, ${pulse.toFixed(2)})`;
-            ctx.beginPath();
-            ctx.arc(sp.x - 8, sp.y - 4 - ((timeSec * 10) % 7), 3.4, 0, Math.PI * 2);
-            ctx.arc(sp.x + 8, sp.y - 5 - (((timeSec * 10) + 3.5) % 7), 3.2, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          } else {
-            // Warm timber self-serve dipping sauce bar with condiment bowls
-            drawSimpleIsoBox(ctx, fx.x - 26, fx.y - 18, 52, 36, 24, '#D9A773', '#9C6B3C', '#784E27');
-            drawSimpleIsoBox(ctx, fx.x - 18, fx.y - 12, 14, 14, 27, '#FDE047', '#CA8A04', '#A16207');
-            drawSimpleIsoBox(ctx, fx.x + 2, fx.y - 12, 14, 14, 27, '#EF4444', '#B91C1C', '#991B1B');
-          }
+          drawIsoFrontFixture(ctx, fx, timeSec, isFxHov);
           const tp = worldToIso(
             fx.x,
             fx.y,
@@ -949,6 +908,68 @@ export function renderUnifiedIsoCanvas(
             walkCycle: gw.walkCycle,
             scale: ISO_CHARACTER_ROLE_SCALE.QUEUE_GUEST,
           });
+          // Restroom visit indicator above guests heading to / using / queuing at the backstage restroom
+          if (
+            gw.state === 'TO_RESTROOM' ||
+            gw.state === 'IN_RESTROOM' ||
+            gw.state === 'RESTROOM_QUEUE'
+          ) {
+            const rp = worldToIso(
+              gw.x,
+              gw.y,
+              getIsoCharacterHeadAnchorZ(ISO_CHARACTER_ROLE_SCALE.QUEUE_GUEST, 10)
+            );
+            const rrText =
+              gw.state === 'IN_RESTROOM'
+                ? '如厕中'
+                : gw.state === 'RESTROOM_QUEUE'
+                  ? '排队如厕'
+                  : '去卫生间';
+            drawIsoTextTag(ctx, rrText, rp.x, rp.y, {
+              color: gw.state === 'RESTROOM_QUEUE' ? '#FDE047' : '#99F6E4',
+              bg: 'rgba(14, 28, 32, 0.88)',
+              border: gw.state === 'RESTROOM_QUEUE' ? '#F59E0B' : '#2DD4BF',
+              fontSize: 9,
+            });
+          }
+          // Post-meal dining review & reputation delta bubble floating right above exiting guest's head!
+          if (gw.reviewText && (gw.reviewTimer ?? 0) > 0) {
+            const alpha = Math.min(1, (gw.reviewTimer ?? 0) / 0.8);
+            const bp = worldToIso(
+              gw.x,
+              gw.y,
+              getIsoCharacterHeadAnchorZ(ISO_CHARACTER_ROLE_SCALE.QUEUE_GUEST, 12)
+            );
+            const borderCol = gw.reviewColor ?? '#FDE047';
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.font = 'bold 9.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+            const tw = ctx.measureText(gw.reviewText).width;
+            const bw = tw + 14;
+            const bh = 18;
+            const bx = bp.x - bw * 0.5;
+            const by = bp.y - bh - 5;
+            ctx.fillStyle = 'rgba(20, 14, 10, 0.92)';
+            ctx.strokeStyle = borderCol;
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            ctx.roundRect(bx, by, bw, bh, 5);
+            ctx.fill();
+            ctx.stroke();
+            // Speech bubble pointer tail
+            ctx.beginPath();
+            ctx.moveTo(bp.x - 4, by + bh);
+            ctx.lineTo(bp.x, by + bh + 4.5);
+            ctx.lineTo(bp.x + 4, by + bh);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = borderCol;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(gw.reviewText, bp.x, by + bh * 0.5 + 0.5);
+            ctx.restore();
+          }
         },
       });
     }
@@ -957,65 +978,27 @@ export function renderUnifiedIsoCanvas(
       items.push({
         depth: cart.x + cart.y,
         draw: () => {
-          const cTop =
-            cart.kind === 'BUSSING'
-              ? '#CBD5E1'
-              : cart.kind === 'MATERIAL'
-                ? '#FDE047'
-                : '#7DD3FC';
-          const cSide =
-            cart.kind === 'BUSSING'
-              ? '#64748B'
-              : cart.kind === 'MATERIAL'
-                ? '#CA8A04'
-                : '#0284C7';
-          drawSimpleIsoBox(ctx, cart.x - 16, cart.y - 12, 32, 24, 18, cTop, cSide, '#334155');
+          drawIsoServiceCart(ctx, cart, timeSec);
         },
       });
     }
   }
 
-  // 5G. Hired Staff (Front Hall active duty OR Backstage Restroom / Dormitory break seats when resting!)
+  // 5G. Hired Staff (rendered at actual world coordinates: stalls, dining hall, dishwashroom, dormitory, or empty tables!)
   const canChatStaff =
     !world.mainStoryCompleted && (world.phase === 'PREP' || world.phase === 'CLOSING');
-  const restroomRoom = BACKSTAGE_ROOMS.find((r) => r.id === 'restroom');
-  const dormRoom = BACKSTAGE_ROOMS.find((r) => r.id === 'dormitory');
-  const restSeats: Array<{ wx: number; wy: number; facing: 'SE' | 'SW' }> = [
-    // Seats 0 & 1: Backstage Restroom wooden break chairs around the tea table
-    {
-      wx: (restroomRoom?.x ?? 28) + 224,
-      wy: (restroomRoom?.y ?? 362) + 134 + BACKSTAGE_OFFSET_Y,
-      facing: 'SE',
-    },
-    {
-      wx: (restroomRoom?.x ?? 28) + 230,
-      wy: (restroomRoom?.y ?? 362) + 196 + BACKSTAGE_OFFSET_Y,
-      facing: 'SW',
-    },
-    // Seats 2 & 3: Backstage Dormitory tea lounge cushions
-    {
-      wx: (dormRoom?.x ?? 644) + 102,
-      wy: (dormRoom?.y ?? 362) + 168 + BACKSTAGE_OFFSET_Y,
-      facing: 'SE',
-    },
-    {
-      wx: (dormRoom?.x ?? 644) + 156,
-      wy: (dormRoom?.y ?? 362) + 174 + BACKSTAGE_OFFSET_Y,
-      facing: 'SW',
-    },
-  ];
 
   for (const s of world.staff) {
     const preset = getStaffVisualPreset(s.role);
     const staffAnim = resolveStaffAnimAndFacing(s, world, timeSec);
     const isResting = Boolean(s.isResting);
-    const seat = isResting ? restSeats[(s.restSeatIndex ?? 0) % restSeats.length] : null;
-    const drawWx = seat ? seat.wx : s.x;
-    const drawWy = seat ? seat.wy : s.y;
+    const isSeatedRest = isResting && (s.restTimer ?? 0) > 0.05;
+    const drawWx = s.x;
+    const drawWy = s.y;
     const seedVal = s.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
 
     items.push({
-      depth: drawWx + drawWy + (isResting ? 1.5 : 0),
+      depth: drawWx + drawWy + (isSeatedRest ? 1.5 : 0),
       draw: () => {
         drawIsoCharacter(ctx, {
           wx: drawWx,
@@ -1028,23 +1011,23 @@ export function renderUnifiedIsoCanvas(
           pantsColor: preset.pantsColor,
           hairColor: preset.hairColor,
           hairStyle: preset.hairStyle,
-          seated: isResting,
-          facing: seat ? seat.facing : staffAnim.facing,
-          animState: isResting ? 'RESTING' : staffAnim.animState,
+          seated: isSeatedRest,
+          facing: isSeatedRest ? ((s.restSeatIndex ?? 0) % 2 === 0 ? 'SE' : 'SW') : staffAnim.facing,
+          animState: isSeatedRest ? 'RESTING' : staffAnim.animState,
           animTime: staffAnim.animTime,
-          walkCycle: isResting ? 0 : s.walkCycle,
-          carrying: isResting ? 'NONE' : s.carrying,
-          isResting,
+          walkCycle: isSeatedRest ? 0 : s.walkCycle,
+          carrying: isSeatedRest ? 'NONE' : s.carrying,
+          isResting: isSeatedRest,
           restMoraleRatio: s.morale / 100,
           seed: seedVal,
-          highlightRing: isResting
+          highlightRing: isSeatedRest
             ? 'rgba(74, 222, 128, 0.55)'
             : canChatStaff && !world.staffChattedTodayIds.includes(s.id)
               ? 'rgba(232, 201, 122, 0.75)'
               : undefined,
           scale: ISO_CHARACTER_ROLE_SCALE.STAFF,
         });
-        if (isResting) {
+        if (isSeatedRest) {
           const sp = worldToIso(
             drawWx,
             drawWy,
@@ -1063,7 +1046,7 @@ export function renderUnifiedIsoCanvas(
             drawWy,
             getIsoCharacterHeadAnchorZ(ISO_CHARACTER_ROLE_SCALE.STAFF, 12)
           );
-          drawIsoTextTag(ctx, `★ ${s.name}`, sp.x, sp.y - (isResting ? 8 : 0), {
+          drawIsoTextTag(ctx, `★ ${s.name}`, sp.x, sp.y - (isSeatedRest ? 8 : 0), {
             color: '#FEF08A',
             bg: 'rgba(34, 20, 14, 0.9)',
             border: '#E8C97A',
@@ -1074,7 +1057,7 @@ export function renderUnifiedIsoCanvas(
     });
   }
 
-  // 5H. Unified Player Manager Avatar (4-dir walk, carrying pot/tray/dishes, washing, welcoming!)
+  // 5H. Unified Player Manager Avatar (4-dir walk, carrying pot/tray/dishes, washing, welcoming, stall substitution!)
   const charDef = getCharacterDef(world.characterId);
   const isBackstageActive = world.activeScene === 'BACKSTAGE';
   const managerWx = isBackstageActive ? world.backstagePlayer.x : world.player.x;
@@ -1086,6 +1069,8 @@ export function renderUnifiedIsoCanvas(
 
   const isGhostMode =
     world.activeScene === 'DINING_HALL' && (world.player.ghostModeTimer ?? 0) > 0;
+  const isSubstituting =
+    world.activeScene === 'DINING_HALL' && Boolean(world.player.substitutingStallPadId);
 
   items.push({
     depth: managerWx + managerWy + 1,
@@ -1110,7 +1095,7 @@ export function renderUnifiedIsoCanvas(
         animTime: managerAnim.animTime,
         walkCycle: managerWalk,
         carrying: world.activeScene === 'DINING_HALL' ? world.player.carrying : 'NONE',
-        highlightRing: isGhostMode ? '#67E8F9' : '#FDE047',
+        highlightRing: isGhostMode ? '#67E8F9' : isSubstituting ? '#4ADE80' : '#FDE047',
         scale: ISO_CHARACTER_ROLE_SCALE.MANAGER,
       });
       ctx.restore();
@@ -1119,12 +1104,18 @@ export function renderUnifiedIsoCanvas(
         managerWy,
         getIsoCharacterHeadAnchorZ(ISO_CHARACTER_ROLE_SCALE.MANAGER, 11)
       );
-      drawIsoTextTag(ctx, `店长·${charDef.name}`, mp.x, mp.y, {
-        color: isGhostMode ? '#A5F3FC' : '#FEF08A',
-        bg: 'rgba(38, 20, 12, 0.9)',
-        border: isGhostMode ? '#67E8F9' : '#E8C97A',
-        fontSize: 10,
-      });
+      drawIsoTextTag(
+        ctx,
+        isSubstituting ? `店长·${charDef.name} (代班)` : `店长·${charDef.name}`,
+        mp.x,
+        mp.y,
+        {
+          color: isGhostMode ? '#A5F3FC' : isSubstituting ? '#86EFAC' : '#FEF08A',
+          bg: 'rgba(38, 20, 12, 0.9)',
+          border: isGhostMode ? '#67E8F9' : isSubstituting ? '#4ADE80' : '#E8C97A',
+          fontSize: 10,
+        }
+      );
     },
   });
 
@@ -1162,8 +1153,7 @@ export function renderUnifiedIsoCanvas(
     ctx.fill();
     ctx.stroke();
 
-    // 2. High-transparency isometric building volume preview (globalAlpha = 0.52)
-    ctx.globalAlpha = 0.52;
+    // 2. Translucent hand-painted furniture/stall/room sprite preview (falls back to tinted iso box for DEMOLISH or while decoding)
     const boxH =
       isDel
         ? 14
@@ -1176,10 +1166,14 @@ export function renderUnifiedIsoCanvas(
               : buildPreview.fixtureKind === 'BROTH_COUNTER'
                 ? 30
                 : 24;
-    const topC = isGreen ? '#86EFAC' : '#FCA5A5';
-    const leftC = isGreen ? '#22C55E' : '#EF4444';
-    const rightC = isGreen ? '#15803D' : '#B91C1C';
-    drawSimpleIsoBox(ctx, gx, gy, bw, bd, boxH, topC, leftC, rightC, isGreen ? '#DCFCE7' : '#FEE2E2');
+    const drewGhostSprite = !isDel && drawIsoBuildGhostSprite(ctx, buildPreview);
+    if (!drewGhostSprite) {
+      ctx.globalAlpha = 0.52;
+      const topC = isGreen ? '#86EFAC' : '#FCA5A5';
+      const leftC = isGreen ? '#22C55E' : '#EF4444';
+      const rightC = isGreen ? '#15803D' : '#B91C1C';
+      drawSimpleIsoBox(ctx, gx, gy, bw, bd, boxH, topC, leftC, rightC, isGreen ? '#DCFCE7' : '#FEE2E2');
+    }
     ctx.restore();
 
     // 3. Compact green/red status window frame above the dragged ghost
@@ -1187,11 +1181,11 @@ export function renderUnifiedIsoCanvas(
     const titleStr = buildPreview.label ? `${buildPreview.label} · ` : '';
     const statusText = isDel
       ? buildPreview.valid
-        ? `${titleStr}双击确认拆除`
-        : '移至已建建筑上双击拆除'
+        ? `${titleStr}双击确认拆除 · 右键取消`
+        : '移至已建建筑上双击拆除 · 右键取消'
       : buildPreview.valid
-        ? `${titleStr}双击确认建造`
-        : `${titleStr}此处不可建造`;
+        ? `${titleStr}双击确认建造 · 右键取消`
+        : `${titleStr}此处不可建造 · 右键取消`;
     drawIsoTextTag(ctx, statusText, gp.x, gp.y, {
       color: '#FFFFFF',
       bg: isGreen ? 'rgba(6, 78, 59, 0.94)' : 'rgba(127, 29, 29, 0.94)',
@@ -1400,7 +1394,11 @@ export function renderUnifiedIsoCanvas(
   // Festive Holiday Floating Golden Lantern Sparks / Celebratory Confetti Overlay
   if (world.holiday !== 'NONE') {
     ctx.save();
-    const isLanternFest = world.holiday === 'MID_AUTUMN' || world.holiday === 'NEW_YEAR_EVE';
+    const isLanternFest =
+      world.holiday === 'MID_AUTUMN' ||
+      world.holiday === 'NEW_YEAR_EVE' ||
+      world.holiday === 'SPRING_FESTIVAL' ||
+      world.holiday === 'WINTER_SOLSTICE';
     const sparkCount = 22;
     for (let i = 0; i < sparkCount; i++) {
       const layer = i % 2;

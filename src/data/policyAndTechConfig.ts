@@ -632,7 +632,7 @@ export interface BackstageRoomRect {
 export const BACKSTAGE_CORRIDOR = {
   x: 24,
   y: 286,
-  w: 912,
+  w: 1312,
   h: 68,
   centerY: 320,
 };
@@ -644,9 +644,19 @@ export const BACKSTAGE_EXIT_DOOR = {
   h: 64,
 };
 
+// Dedicated exterior Backstage Rear Service Door (后门 / 卸货通道) centered on the west end of the central corridor
+export const BACKSTAGE_BACK_DOOR = {
+  x: 0,
+  y: 288,
+  w: 18,
+  h: 52,
+  standX: 34,
+  standY: 314,
+};
+
 // Dining Hall doorway to enter the Backstage rooms
 export const DINING_HALL_BACKSTAGE_DOOR = {
-  x: 942,
+  x: 1080,
   y: 122,
   w: 34,
   h: 40,
@@ -659,9 +669,9 @@ export const FRONT_BACK_ARCHWAYS: ReadonlyArray<{
   x: number;
   halfWidth: number;
 }> = [
-  { id: 'west', roomId: 'restroom', x: 216, halfWidth: 24 },
-  { id: 'center', roomId: 'equipment_room', x: 480, halfWidth: 26 },
-  { id: 'east', roomId: 'dormitory', x: 744, halfWidth: 26 },
+  { id: 'west', roomId: 'restroom', x: 280, halfWidth: 30 },
+  { id: 'center', roomId: 'equipment_room', x: 680, halfWidth: 30 },
+  { id: 'east', roomId: 'dormitory', x: 1080, halfWidth: 30 },
 ];
 
 export function findNearestFrontBackArchway(x: number) {

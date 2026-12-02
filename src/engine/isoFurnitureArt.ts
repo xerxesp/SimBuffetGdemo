@@ -8,9 +8,13 @@ import {
 import { BackstageRoomRect } from '../data/policyAndTechConfig';
 import { getSpecialStaffDef } from '../data/storyConfig';
 import {
+  BackstageRoomKind,
+  BackstageRoomSlot,
   BuffetZoneId,
   DiningTable,
+  FrontFixture,
   GameWorld,
+  LogisticsCartEntity,
   ZonePadDef,
 } from '../types/game';
 import {
@@ -21,7 +25,7 @@ import {
   resolveCustomerVisual,
 } from './isoCharacterArt';
 import { drawIsoTabletopOverlay } from './isoEnvironmentAssets';
-import { drawIsoFurnitureSprite } from './isoFurnitureSprites';
+import { drawIsoFurnitureSprite, FurnitureSpriteKey } from './isoFurnitureSprites';
 
 const ISO_COS = 0.72;
 const ISO_SIN = 0.36;
@@ -2264,3 +2268,806 @@ export function drawIsoBackstageRoomProps(
   void isCurrentRoom;
   void isHovered;
 }
+
+// ==========================================
+// 7. MODULAR BACKSTAGE ROOMS, FRONT FIXTURES, SERVICE CARTS & BUILD GHOSTS
+// ==========================================
+
+function makeIsoFoot(fx: number, fy: number, fw: number, fd: number) {
+  return {
+    topPt: w2i(fx, fy, 0),
+    rightPt: w2i(fx + fw, fy, 0),
+    bottomPt: w2i(fx + fw, fy + fd, 0),
+    leftPt: w2i(fx, fy + fd, 0),
+  };
+}
+
+/**
+ * Renders hand-painted isometric furniture & living VFX for all 10 modular backstage room kinds.
+ * Fits cleanly inside standard uniform rooms (208×248) as well as any bay size.
+ */
+export function drawIsoModularBackstageRoomProps(
+  ctx: CanvasRenderingContext2D,
+  slot: BackstageRoomSlot,
+  rect: { x: number; y: number; w: number; h: number },
+  world: GameWorld,
+  timeSec: number,
+  isHovered: boolean,
+  backstageOffsetY: number
+) {
+  if (!slot.roomKind) return;
+  const wy = rect.y + backstageOffsetY;
+  const { x, w, h } = rect;
+  const padX = Math.max(10, Math.min(18, w * 0.08));
+  const padY = Math.max(14, Math.min(20, h * 0.08));
+  const iw = Math.max(60, w - padX * 2);
+  const ih = Math.max(70, h - padY * 2);
+  const ix = x + padX;
+  const iy = wy + padY;
+  const kind = slot.roomKind;
+  const powerOut = Boolean(world.build?.powerOutage);
+  const waterOut = Boolean(world.build?.waterOutage);
+
+  if (kind === 'warehouse_basic') {
+    const drewDry = drawIsoFurnitureSprite(ctx, 'WAREHOUSE_DRY_RACKS', {
+      ...makeIsoFoot(ix, iy, iw * 0.96, ih * 0.38),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewDry) {
+      drawBox(ctx, ix, iy, iw * 0.94, ih * 0.34, 30, {
+        top: '#D6B082',
+        left: '#9F7448',
+        right: '#7C5835',
+      });
+    }
+
+    const drewCold = drawIsoFurnitureSprite(ctx, 'BACKSTAGE_COLD_CRATES', {
+      ...makeIsoFoot(ix + iw * 0.04, iy + ih * 0.50, iw * 0.90, ih * 0.38),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewCold) {
+      drawBox(ctx, ix + iw * 0.06, iy + ih * 0.52, iw * 0.86, ih * 0.34, 22, {
+        top: '#B5D6E3',
+        left: '#7DA8BA',
+        right: '#5B8497',
+      });
+    }
+
+    // Living chilled mist over lower insulated crates
+    ctx.save();
+    for (let m = 0; m < 2; m++) {
+      const mt = (timeSec * 0.28 + m * 0.48) % 1;
+      const mp = w2i(ix + iw * (0.3 + m * 0.38), iy + ih * 0.68, 19 - mt * 5);
+      ctx.fillStyle = `rgba(216, 246, 255, ${(Math.sin(mt * Math.PI) * 0.22).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(mp.x + Math.sin(timeSec + m) * 4, mp.y + mt * 3.5, 13 + mt * 7, 5 + mt * 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (kind === 'warehouse_ambient') {
+    const drewTop = drawIsoFurnitureSprite(ctx, 'WAREHOUSE_DRY_RACKS', {
+      ...makeIsoFoot(ix, iy, iw * 0.96, ih * 0.40),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewTop) {
+      drawBox(ctx, ix, iy, iw * 0.94, ih * 0.36, 32, {
+        top: '#D6B082',
+        left: '#9F7448',
+        right: '#7C5835',
+      });
+    }
+
+    const drewBot = drawIsoFurnitureSprite(ctx, 'WAREHOUSE_DRY_RACKS', {
+      ...makeIsoFoot(ix + iw * 0.04, iy + ih * 0.50, iw * 0.92, ih * 0.38),
+      flipX: false,
+      isHovered,
+    });
+    if (!drewBot) {
+      drawBox(ctx, ix + iw * 0.06, iy + ih * 0.52, iw * 0.88, ih * 0.34, 28, {
+        top: '#C89E6E',
+        left: '#8F673D',
+        right: '#6D4C2B',
+      });
+    }
+
+    // Warm pantry amber dust motes
+    ctx.save();
+    const pCenter = w2i(ix + iw * 0.5, iy + ih * 0.48, 28);
+    for (let d = 0; d < 3; d++) {
+      const dt = (timeSec * 0.22 + d * 0.35) % 1;
+      const mx = pCenter.x - 14 + d * 14 + Math.sin(timeSec * 1.3 + d * 2) * 3;
+      const my = pCenter.y - dt * 14;
+      ctx.fillStyle = `rgba(255, 236, 170, ${(Math.sin(dt * Math.PI) * 0.58).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (kind === 'warehouse_live') {
+    const drewTank = drawIsoFurnitureSprite(ctx, 'LIVE_AQUARIUM', {
+      ...makeIsoFoot(ix, iy, iw * 0.96, ih * 0.42),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewTank) {
+      drawIsoTieredAquarium(ctx, ix + 4, iy + 2, iw * 0.9, ih * 0.36, timeSec, 2);
+    }
+
+    const drewCrates = drawIsoFurnitureSprite(ctx, 'BACKSTAGE_COLD_CRATES', {
+      ...makeIsoFoot(ix + iw * 0.04, iy + ih * 0.52, iw * 0.90, ih * 0.38),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewCrates) {
+      drawBox(ctx, ix + iw * 0.06, iy + ih * 0.54, iw * 0.86, ih * 0.32, 21, {
+        top: '#B5D6E3',
+        left: '#7DA8BA',
+        right: '#5B8497',
+      });
+    }
+
+    // Turquoise live-tank glow & rising oxygen bubbles (paused during power outage)
+    ctx.save();
+    if (!powerOut) {
+      const tankGlow = w2i(ix + iw * 0.5, iy + ih * 0.28, 12);
+      const tgPulse = 0.78 + Math.sin(timeSec * 2.4 + x * 0.02) * 0.22;
+      const tGrad = ctx.createRadialGradient(tankGlow.x, tankGlow.y, 4, tankGlow.x, tankGlow.y, 42);
+      tGrad.addColorStop(0, `rgba(94, 234, 212, ${(0.24 * tgPulse).toFixed(2)})`);
+      tGrad.addColorStop(1, 'rgba(94, 234, 212, 0)');
+      ctx.fillStyle = tGrad;
+      ctx.beginPath();
+      ctx.ellipse(tankGlow.x, tankGlow.y, 42, 19, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (let b = 0; b < 4; b++) {
+        const bt = (timeSec * (0.75 + (b % 2) * 0.22) + b * 0.29) % 1;
+        const bp = w2i(ix + iw * (0.24 + b * 0.17), iy + ih * 0.22, 16 + bt * 20);
+        ctx.strokeStyle = `rgba(210, 252, 255, ${(Math.sin(bt * Math.PI) * 0.78).toFixed(2)})`;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.arc(bp.x + Math.sin(timeSec * 3 + b) * 2.2, bp.y, 1.3 + (b % 2) * 0.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  } else if (kind === 'dish_washroom') {
+    const isAuto = Boolean(world.build?.logistics.autoDishwasher);
+    const drewWasher = drawIsoFurnitureSprite(ctx, isAuto ? 'AUTO_DISHWASHER' : 'SINK', {
+      ...makeIsoFoot(ix, iy, iw * 0.94, ih * 0.42),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewWasher) {
+      drawBox(ctx, ix, iy, iw * 0.92, ih * 0.38, isAuto ? 32 : 24, {
+        top: isAuto ? '#A5F3FC' : '#A5D6D7',
+        left: isAuto ? '#0284C7' : '#6DA7AC',
+        right: isAuto ? '#0369A1' : '#4E8287',
+      });
+    }
+
+    // Living steam & soap bubbles (or high-temp washer steam) when power/water online
+    if (!waterOut && (!isAuto || !powerOut)) {
+      const washSteamP = w2i(ix + iw * 0.5, iy + ih * 0.22, isAuto ? 36 : 26);
+      drawSteamWisps(ctx, washSteamP.x, washSteamP.y, timeSec * (isAuto ? 1.15 : 0.85), 6.2, isAuto ? 1.05 : 0.85, '232, 248, 255');
+      ctx.save();
+      if (isAuto) {
+        const indP = w2i(ix + iw * 0.64, iy + ih * 0.32, 26);
+        const pulse = 0.65 + Math.sin(timeSec * 4.5) * 0.35;
+        const ig = ctx.createRadialGradient(indP.x, indP.y, 1, indP.x, indP.y, 14);
+        ig.addColorStop(0, `rgba(56, 189, 248, ${(0.45 * pulse).toFixed(2)})`);
+        ig.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = ig;
+        ctx.beginPath();
+        ctx.arc(indP.x, indP.y, 14, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        for (let b = 0; b < 4; b++) {
+          const bt = (timeSec * (0.55 + (b % 2) * 0.18) + b * 0.27) % 1;
+          const bp = w2i(ix + iw * (0.28 + b * 0.15), iy + ih * 0.24, 24);
+          const ba = Math.sin(bt * Math.PI) * 0.78;
+          ctx.strokeStyle = `rgba(186, 242, 255, ${ba.toFixed(2)})`;
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.arc(bp.x + Math.sin(timeSec * 2.5 + b) * 3.8, bp.y - bt * 19, 1.4 + (b % 2) * 0.6, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    const drewClean = drawIsoFurnitureSprite(ctx, 'CLEAN_RACK', {
+      ...makeIsoFoot(ix + iw * 0.10, iy + ih * 0.54, iw * 0.78, ih * 0.34),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewClean) {
+      drawBox(ctx, ix + iw * 0.12, iy + ih * 0.56, iw * 0.72, ih * 0.30, 22, {
+        top: '#DCE5E9',
+        left: '#9AAAB3',
+        right: '#758791',
+      });
+    }
+    if (!powerOut) {
+      const uvP = w2i(ix + iw * 0.5, iy + ih * 0.72, 20);
+      const uvG = ctx.createRadialGradient(uvP.x, uvP.y, 2, uvP.x, uvP.y, 24);
+      uvG.addColorStop(0, `rgba(103, 232, 249, ${(0.22 + Math.sin(timeSec * 2.6) * 0.06).toFixed(2)})`);
+      uvG.addColorStop(1, 'rgba(103, 232, 249, 0)');
+      ctx.fillStyle = uvG;
+      ctx.beginPath();
+      ctx.ellipse(uvP.x, uvP.y, 24, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (kind === 'hot_kitchen') {
+    const drewStove = drawIsoFurnitureSprite(ctx, 'BROTH_KITCHEN', {
+      ...makeIsoFoot(ix, iy, iw * 0.94, ih * 0.40),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewStove) {
+      drawBox(ctx, ix, iy, iw * 0.92, ih * 0.36, 25, {
+        top: '#C99B68',
+        left: '#93643B',
+        right: '#6F4826',
+      });
+    }
+
+    // Hearth glow, wok flames, steam & embers
+    ctx.save();
+    const hoodP = w2i(ix + iw * 0.5, iy + ih * 0.24, 22);
+    const flicker = 0.84 + Math.sin(timeSec * 6.8 + x * 0.01) * 0.16;
+    const hGrad = ctx.createRadialGradient(hoodP.x, hoodP.y, 4, hoodP.x, hoodP.y, 40);
+    hGrad.addColorStop(0, `rgba(255, 168, 62, ${(0.26 * flicker).toFixed(2)})`);
+    hGrad.addColorStop(1, 'rgba(234, 88, 12, 0)');
+    ctx.fillStyle = hGrad;
+    ctx.beginPath();
+    ctx.ellipse(hoodP.x, hoodP.y, 40, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (let i = 0; i < 2; i++) {
+      const wp = w2i(ix + iw * (0.34 + i * 0.32), iy + ih * 0.22, 25);
+      drawSteamWisps(ctx, wp.x, wp.y - 4, timeSec, 10.4 + i * 3, 0.92);
+      const et = (timeSec * (1.2 + i * 0.25) + i * 0.45) % 1;
+      ctx.fillStyle = `rgba(253, 210, 72, ${(Math.sin(et * Math.PI) * 0.88).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(wp.x + Math.sin(timeSec * 5 + i * 2) * 4.5, wp.y - 2 - et * 18, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    const drewPrep = drawIsoFurnitureSprite(ctx, 'COLD_PREP', {
+      ...makeIsoFoot(ix + iw * 0.06, iy + ih * 0.54, iw * 0.86, ih * 0.34),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewPrep) {
+      drawBox(ctx, ix + iw * 0.08, iy + ih * 0.56, iw * 0.82, ih * 0.30, 21, {
+        top: '#CFD9DE',
+        left: '#97A8B1',
+        right: '#73858F',
+      });
+    }
+  } else if (kind === 'office') {
+    const drewBookcase = drawIsoFurnitureSprite(ctx, 'OFFICE_BOOKCASE', {
+      ...makeIsoFoot(ix, iy, iw * 0.94, ih * 0.30),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewBookcase) {
+      drawBox(ctx, ix, iy, iw * 0.92, ih * 0.24, 44, {
+        top: '#8D5C37',
+        left: '#6A4225',
+        right: '#4E2F19',
+      });
+    }
+
+    const drewDesk = drawIsoFurnitureSprite(ctx, 'OFFICE_DESK', {
+      ...makeIsoFoot(ix + iw * 0.06, iy + ih * 0.42, iw * 0.86, ih * 0.44),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewDesk) {
+      const deskTop = slot.level >= 3 ? '#F6D379' : slot.level === 2 ? '#B47B47' : '#8E623C';
+      drawBox(ctx, ix + iw * 0.1, iy + ih * 0.46, iw * 0.78, ih * 0.36, 22, {
+        top: deskTop,
+        left: '#6E4526',
+        right: '#4E3019',
+      });
+    }
+
+    // Banker's lamp warm golden light pool (richer at Lv.2/Lv.3)
+    ctx.save();
+    const lampP = w2i(ix + iw * 0.5, iy + ih * 0.62, 24);
+    const lPulse = (0.86 + Math.sin(timeSec * 2.1) * 0.14) * (slot.level >= 3 ? 1.2 : 1.0);
+    const deskGlow = ctx.createRadialGradient(lampP.x, lampP.y, 3, lampP.x, lampP.y, 40);
+    deskGlow.addColorStop(0, `rgba(255, 226, 132, ${Math.min(0.42, 0.30 * lPulse).toFixed(2)})`);
+    deskGlow.addColorStop(1, 'rgba(242, 186, 74, 0)');
+    ctx.fillStyle = deskGlow;
+    ctx.beginPath();
+    ctx.ellipse(lampP.x, lampP.y, 40, 19, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else if (kind === 'equipment_room') {
+    const drewChiller = drawIsoFurnitureSprite(ctx, 'EQUIP_CHILLER', {
+      ...makeIsoFoot(ix, iy, iw * 0.94, ih * 0.40),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewChiller) {
+      drawBox(ctx, ix, iy, iw * 0.92, ih * 0.36, 36, {
+        top: '#A4B3BF',
+        left: '#728494',
+        right: '#526373',
+      });
+    }
+
+    const drewSep = drawIsoFurnitureSprite(ctx, 'EQUIP_SEPARATOR', {
+      ...makeIsoFoot(ix + iw * 0.06, iy + ih * 0.54, iw * 0.86, ih * 0.34),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewSep) {
+      drawBox(ctx, ix + iw * 0.08, iy + ih * 0.56, iw * 0.82, ih * 0.30, 23, {
+        top: '#D48A3B',
+        left: '#A86423',
+        right: '#7D4717',
+      });
+    }
+
+    // Spinning exhaust fan, status LED, warning sparks & pressure steam
+    ctx.save();
+    const fanP = w2i(ix + iw * 0.72, iy + ih * 0.22, 30);
+    const fanSpeed = powerOut ? 0 : world.equipmentHealth < 45 ? 1.8 : 6.4;
+    ctx.strokeStyle = 'rgba(42, 54, 64, 0.72)';
+    ctx.fillStyle = 'rgba(32, 42, 50, 0.42)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.ellipse(fanP.x, fanP.y, 6.8, 3.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    for (let b = 0; b < 3; b++) {
+      const ang = timeSec * fanSpeed + (b * Math.PI * 2) / 3;
+      ctx.strokeStyle = '#DCE6EE';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(fanP.x, fanP.y);
+      ctx.lineTo(fanP.x + Math.cos(ang) * 5.6, fanP.y + Math.sin(ang) * 3.0);
+      ctx.stroke();
+    }
+
+    const gp = w2i(ix + iw * 0.42, iy + ih * 0.36, 28);
+    const isWarn = powerOut || world.equipmentHealth < 55;
+    const ledPulse = 0.55 + Math.sin(timeSec * (isWarn ? 7.5 : 2.6)) * 0.45;
+    ctx.fillStyle = isWarn ? '#EF4444' : world.equipmentHealth < 78 ? '#FBBF24' : '#4ADE80';
+    ctx.globalAlpha = 0.75 + ledPulse * 0.25;
+    ctx.beginPath();
+    ctx.arc(gp.x, gp.y, 3.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    if (!powerOut && (timeSec * 0.42) % 1 < 0.55) {
+      const pipeP = w2i(ix + iw * 0.62, iy + ih * 0.66, 26);
+      drawSteamWisps(ctx, pipeP.x, pipeP.y, timeSec * 1.15, 4.2, 0.58, '232, 240, 246');
+    }
+  } else if (kind === 'dormitory') {
+    // Twin cedar bunk beds across top half + Cantonese gongfu tea table below
+    const bW = iw * 0.47;
+    const bH = ih * 0.42;
+    const bunks: Array<[number, string, string]> = [
+      [ix, '#E3BE74', '#B9924A'],
+      [ix + iw * 0.51, '#CFA0A8', '#A3747C'],
+    ];
+    for (const [bx, qTop, qShade] of bunks) {
+      const drewBunk = drawIsoFurnitureSprite(ctx, 'DORM_BUNK_BED', {
+        ...makeIsoFoot(bx, iy, bW, bH),
+        flipX: true,
+        isHovered,
+      });
+      if (!drewBunk) {
+        drawBunkBed(ctx, bx, iy + 2, bW - 2, bH - 4, qTop, qShade);
+      }
+    }
+
+    const drewTea = drawIsoFurnitureSprite(ctx, 'DORM_TEA_TABLE', {
+      ...makeIsoFoot(ix + iw * 0.14, iy + ih * 0.54, iw * 0.72, ih * 0.36),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewTea) {
+      drawBox(ctx, ix + iw * 0.16, iy + ih * 0.56, iw * 0.68, ih * 0.32, 13, {
+        top: '#BE8954',
+        left: '#8C5C33',
+        right: '#694321',
+      });
+    }
+
+    // Cozy amber lounge glow + oolong steam + partner hearts
+    ctx.save();
+    const teaP = w2i(ix + iw * 0.5, iy + ih * 0.70, 15);
+    const tGlow = ctx.createRadialGradient(teaP.x, teaP.y, 3, teaP.x, teaP.y, 44);
+    tGlow.addColorStop(0, 'rgba(255, 206, 126, 0.24)');
+    tGlow.addColorStop(1, 'rgba(244, 160, 74, 0)');
+    ctx.fillStyle = tGlow;
+    ctx.beginPath();
+    ctx.ellipse(teaP.x, teaP.y, 44, 21, 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawSteamWisps(ctx, teaP.x, teaP.y - 3, timeSec * 0.72, 2.7, 0.52, '255, 244, 224');
+
+    if (world.activePartnerId) {
+      const ht = (timeSec * 0.38) % 1;
+      const hx = teaP.x + Math.sin(timeSec * 2) * 5;
+      const hy = teaP.y - 10 - ht * 20;
+      ctx.fillStyle = `rgba(244, 114, 152, ${(Math.sin(ht * Math.PI) * 0.82).toFixed(2)})`;
+      ctx.beginPath();
+      ctx.moveTo(hx, hy + 2.4);
+      ctx.bezierCurveTo(hx - 3.4, hy - 0.5, hx - 2.4, hy - 3.4, hx, hy - 1.3);
+      ctx.bezierCurveTo(hx + 2.4, hy - 3.4, hx + 3.4, hy - 0.5, hx, hy + 2.4);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else if (kind === 'restroom') {
+    const drewVanity = drawIsoFurnitureSprite(ctx, 'RESTROOM_VANITY', {
+      ...makeIsoFoot(ix, iy, iw * 0.94, ih * 0.34),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewVanity) {
+      drawBox(ctx, ix, iy, iw * 0.92, ih * 0.30, 23, {
+        top: '#E0F3F0',
+        left: '#8CC9C2',
+        right: '#65A8A0',
+      });
+    }
+
+    const sW = iw * 0.45;
+    const sH = ih * 0.44;
+    for (const sx of [ix + iw * 0.02, ix + iw * 0.52]) {
+      const drewStall = drawIsoFurnitureSprite(ctx, 'RESTROOM_STALL', {
+        ...makeIsoFoot(sx, iy + ih * 0.46, sW, sH),
+        flipX: true,
+        isHovered,
+      });
+      if (!drewStall) {
+        drawBox(ctx, sx, iy + ih * 0.48, sW, sH - 4, 32, {
+          top: '#82C5BB',
+          left: '#5AA298',
+          right: '#418178',
+        });
+      }
+    }
+
+    // Sparkling cleanliness glints or odor haze
+    ctx.save();
+    if (world.restroomCleanliness >= 65 && !waterOut) {
+      for (let k = 0; k < 3; k++) {
+        const g = Math.max(0, Math.sin(timeSec * 3.0 + k * 2.1));
+        if (g > 0.35) {
+          const sp = w2i(ix + iw * (0.24 + k * 0.26), iy + ih * (k === 1 ? 0.24 : 0.68), 28);
+          const sz = (g - 0.3) * 3.5;
+          ctx.strokeStyle = `rgba(220, 255, 248, ${(g * 0.9).toFixed(2)})`;
+          ctx.lineWidth = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(sp.x - sz, sp.y);
+          ctx.lineTo(sp.x + sz, sp.y);
+          ctx.moveTo(sp.x, sp.y - sz);
+          ctx.lineTo(sp.x, sp.y + sz);
+          ctx.stroke();
+        }
+      }
+    } else if (world.restroomCleanliness < 55) {
+      const hazeP = w2i(ix + iw * 0.5, iy + ih * 0.65, 22);
+      const hazeG = ctx.createRadialGradient(hazeP.x, hazeP.y, 4, hazeP.x, hazeP.y, 38);
+      hazeG.addColorStop(0, 'rgba(163, 186, 68, 0.26)');
+      hazeG.addColorStop(1, 'rgba(163, 186, 68, 0)');
+      ctx.fillStyle = hazeG;
+      ctx.beginPath();
+      ctx.ellipse(hazeP.x, hazeP.y, 38, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  } else {
+    // 'shower_room' — Twin celadon-tiled staff shower cubicles + vanity mirror cabinet
+    const shW = iw * 0.46;
+    const shH = ih * 0.46;
+    for (const sx of [ix + iw * 0.01, ix + iw * 0.52]) {
+      const drewShower = drawIsoFurnitureSprite(ctx, 'SHOWER_CUBICLE', {
+        ...makeIsoFoot(sx, iy, shW, shH),
+        flipX: true,
+        isHovered,
+      });
+      if (!drewShower) {
+        drawBox(ctx, sx, iy, shW, shH - 4, 34, {
+          top: '#BAE6FD',
+          left: '#0284C7',
+          right: '#0369A1',
+        });
+      }
+    }
+
+    const drewVanity = drawIsoFurnitureSprite(ctx, 'RESTROOM_VANITY', {
+      ...makeIsoFoot(ix + iw * 0.12, iy + ih * 0.56, iw * 0.76, ih * 0.32),
+      flipX: true,
+      isHovered,
+    });
+    if (!drewVanity) {
+      drawBox(ctx, ix + iw * 0.14, iy + ih * 0.58, iw * 0.72, ih * 0.28, 22, {
+        top: '#E0F3F0',
+        left: '#8CC9C2',
+        right: '#65A8A0',
+      });
+    }
+
+    // Warm bathhouse steam plumes rising softly above the twin shower cubicles
+    if (!waterOut) {
+      const s1 = w2i(ix + iw * 0.26, iy + ih * 0.24, 34);
+      const s2 = w2i(ix + iw * 0.74, iy + ih * 0.24, 34);
+      drawSteamWisps(ctx, s1.x, s1.y, timeSec * 0.72, 2.4, 0.78, '232, 248, 255');
+      drawSteamWisps(ctx, s2.x, s2.y, timeSec * 0.72 + 1.4, 5.1, 0.72, '232, 248, 255');
+    }
+  }
+}
+
+/**
+ * Renders hand-painted isometric front-hall customer fixtures:
+ * - STERILIZER (消毒柜) -> CLEAN_RACK sprite + cyan UV shimmer
+ * - BROTH_COUNTER (锅底台) -> BROTH_COUNTER sprite + twin cauldron steam & warm glow
+ * - SAUCE_BAR (小料台) -> SAUCE_BAR sprite + porcelain condiment glints
+ */
+export function drawIsoFrontFixture(
+  ctx: CanvasRenderingContext2D,
+  fx: FrontFixture,
+  timeSec: number,
+  isHovered: boolean
+) {
+  if (fx.kind === 'STERILIZER') {
+    const fw = 56;
+    const fd = 42;
+    const drew = drawIsoFurnitureSprite(ctx, 'CLEAN_RACK', {
+      ...makeIsoFoot(fx.x - fw * 0.5, fx.y - fd * 0.5, fw, fd),
+      flipX: true,
+      isHovered,
+    });
+    if (!drew) {
+      drawBox(ctx, fx.x - 24, fx.y - 18, 48, 36, 34, {
+        top: isHovered ? '#E5ECEF' : '#CDD8DE',
+        left: '#98AAB4',
+        right: '#728590',
+        stroke: isHovered ? '#FDE047' : INK,
+        lineWidth: isHovered ? 1.8 : 0.95,
+      });
+    }
+    const uvPulse = 0.58 + Math.sin(timeSec * 2.6 + fx.x * 0.03) * 0.18;
+    const uvP = w2i(fx.x, fx.y + 10, 14);
+    const uvGrad = ctx.createRadialGradient(uvP.x, uvP.y, 2, uvP.x, uvP.y, 20);
+    uvGrad.addColorStop(0, `rgba(103, 232, 249, ${(0.25 * uvPulse).toFixed(2)})`);
+    uvGrad.addColorStop(1, 'rgba(103, 232, 249, 0)');
+    ctx.fillStyle = uvGrad;
+    ctx.beginPath();
+    ctx.ellipse(uvP.x, uvP.y, 20, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (fx.kind === 'BROTH_COUNTER') {
+    const fw = 66;
+    const fd = 48;
+    const drew = drawIsoFurnitureSprite(ctx, 'BROTH_COUNTER', {
+      ...makeIsoFoot(fx.x - fw * 0.5, fx.y - fd * 0.5, fw, fd),
+      flipX: true,
+      isHovered,
+    });
+    if (!drew) {
+      drawBox(ctx, fx.x - 28, fx.y - 19, 56, 38, 28, {
+        top: isHovered ? '#E5B47A' : '#C98A50',
+        left: '#7C4B28',
+        right: '#593319',
+        stroke: isHovered ? '#FDE047' : INK,
+        lineWidth: isHovered ? 1.8 : 0.95,
+      });
+    }
+    // Twin simmering hotpot broth steam wisps + subtle warm hearth shimmer
+    const sLeft = w2i(fx.x - 10, fx.y - 2, 27);
+    const sRight = w2i(fx.x + 11, fx.y + 2, 27);
+    drawSteamWisps(ctx, sLeft.x, sLeft.y, timeSec * 0.95, 2.2 + fx.x * 0.01, 0.85, '255, 224, 198');
+    drawSteamWisps(ctx, sRight.x, sRight.y, timeSec * 0.92 + 1.3, 5.4 + fx.y * 0.01, 0.82, '255, 244, 214');
+    const gp = w2i(fx.x, fx.y, 24);
+    const glow = 0.72 + Math.sin(timeSec * 5.2 + fx.x * 0.02) * 0.22;
+    const gGrad = ctx.createRadialGradient(gp.x, gp.y, 2, gp.x, gp.y, 22);
+    gGrad.addColorStop(0, `rgba(255, 160, 62, ${(0.20 * glow).toFixed(2)})`);
+    gGrad.addColorStop(1, 'rgba(255, 160, 62, 0)');
+    ctx.fillStyle = gGrad;
+    ctx.beginPath();
+    ctx.ellipse(gp.x, gp.y, 22, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // SAUCE_BAR
+    const fw = 62;
+    const fd = 44;
+    const drew = drawIsoFurnitureSprite(ctx, 'SAUCE_BAR', {
+      ...makeIsoFoot(fx.x - fw * 0.5, fx.y - fd * 0.5, fw, fd),
+      flipX: true,
+      isHovered,
+    });
+    if (!drew) {
+      drawBox(ctx, fx.x - 26, fx.y - 18, 52, 36, 24, {
+        top: isHovered ? '#E6BC82' : '#D9A773',
+        left: '#9C6B3C',
+        right: '#784E27',
+        stroke: isHovered ? '#FDE047' : INK,
+        lineWidth: isHovered ? 1.8 : 0.95,
+      });
+    }
+    // Subtle porcelain condiment bowl glint
+    const glint = Math.max(0, Math.sin(timeSec * 2.8 + fx.x * 0.04));
+    if (glint > 0.45) {
+      const sp = w2i(fx.x + 6, fx.y - 4, 24);
+      const sz = (glint - 0.4) * 3.0;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 250, 232, ${(glint * 0.85).toFixed(2)})`;
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(sp.x - sz, sp.y);
+      ctx.lineTo(sp.x + sz, sp.y);
+      ctx.moveTo(sp.x, sp.y - sz);
+      ctx.lineTo(sp.x, sp.y + sz);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+/**
+ * Renders hand-painted rolling utility service cart sprite for automated logistics carts.
+ */
+export function drawIsoServiceCart(
+  ctx: CanvasRenderingContext2D,
+  cart: LogisticsCartEntity,
+  timeSec: number
+) {
+  const isMoving = cart.phase !== 'IDLE';
+  const bob = isMoving ? Math.sin(cart.walkCycle * 6 + timeSec * 2) * 0.75 : 0;
+  const flipX = cart.targetX >= cart.x;
+  const cw = 42;
+  const cd = 32;
+  const drew = drawIsoFurnitureSprite(ctx, 'SERVICE_CART', {
+    ...makeIsoFoot(cart.x - cw * 0.5, cart.y - cd * 0.5, cw, cd),
+    flipX,
+    offsetY: 1 + bob,
+  });
+
+  if (!drew) {
+    const cTop =
+      cart.kind === 'BUSSING'
+        ? '#CBD5E1'
+        : cart.kind === 'MATERIAL'
+          ? '#FDE047'
+          : '#7DD3FC';
+    const cSide =
+      cart.kind === 'BUSSING'
+        ? '#64748B'
+        : cart.kind === 'MATERIAL'
+          ? '#CA8A04'
+          : '#0284C7';
+    drawBox(ctx, cart.x - 16, cart.y - 12, 32, 24, 18, {
+      top: cTop,
+      left: cSide,
+      right: '#334155',
+    });
+  }
+
+  // Subtle role accent medallion & active load indicator dot on top shelf
+  const badgeColor =
+    cart.kind === 'BUSSING'
+      ? '#94A3B8'
+      : cart.kind === 'MATERIAL'
+        ? '#F59E0B'
+        : '#38BDF8';
+  const bp = w2i(cart.x, cart.y, 24 - bob);
+  ctx.save();
+  ctx.fillStyle = badgeColor;
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 0.85;
+  ctx.beginPath();
+  ctx.arc(bp.x, bp.y, 3.0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  if (cart.load > 0) {
+    ctx.fillStyle = '#FEF08A';
+    ctx.beginPath();
+    ctx.arc(bp.x + 5.5, bp.y - 1.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+const STALL_GHOST_SPRITE_MAP: Record<BuffetZoneId, FurnitureSpriteKey> = {
+  live_seafood: 'LIVE_AQUARIUM',
+  ice_seafood: 'ICE_BUFFET',
+  hotpot_sides: 'HOTPOT_SIDES',
+  cooked_hot: 'COOKED_HOT',
+  teppan_bbq: 'TEPPAN_BBQ',
+  sashimi_sushi: 'SASHIMI_SUSHI',
+  drinks_dessert: 'DRINKS_DESSERT',
+  steam_dimsum: 'STEAM_DIMSUM',
+  raw_marinated: 'RAW_MARINATED',
+  wagyu_carving: 'WAGYU_CARVING',
+};
+
+const ROOM_GHOST_SPRITE_MAP: Record<BackstageRoomKind, FurnitureSpriteKey> = {
+  warehouse_basic: 'WAREHOUSE_DRY_RACKS',
+  warehouse_ambient: 'WAREHOUSE_DRY_RACKS',
+  warehouse_live: 'LIVE_AQUARIUM',
+  dish_washroom: 'SINK',
+  hot_kitchen: 'BROTH_KITCHEN',
+  office: 'OFFICE_DESK',
+  equipment_room: 'EQUIP_CHILLER',
+  dormitory: 'DORM_BUNK_BED',
+  restroom: 'RESTROOM_VANITY',
+  shower_room: 'SHOWER_CUBICLE',
+};
+
+/**
+ * Renders a translucent hand-painted furniture/stall/room sprite inside the drag-to-place ghost footprint.
+ * Returns true if a sprite was drawn (caller falls back to tinted iso box for DEMOLISH or while loading).
+ */
+export function drawIsoBuildGhostSprite(
+  ctx: CanvasRenderingContext2D,
+  preview: {
+    category: 'FIXTURE' | 'STALL' | 'BACKSTAGE_ROOM' | 'DEMOLISH';
+    fixtureKind?: 'TABLE' | 'STERILIZER' | 'SAUCE_BAR' | 'BROTH_COUNTER';
+    stallZoneId?: BuffetZoneId;
+    roomKind?: BackstageRoomKind;
+    wx: number;
+    wy: number;
+    w: number;
+    d: number;
+    valid: boolean;
+  }
+): boolean {
+  if (preview.category === 'DEMOLISH') return false;
+
+  let key: FurnitureSpriteKey | null = null;
+  let fw = preview.w;
+  let fd = preview.d;
+
+  if (preview.category === 'FIXTURE') {
+    if (preview.fixtureKind === 'TABLE') {
+      key = 'HOTPOT_TABLE';
+      fw = Math.max(preview.w, 64);
+      fd = Math.max(preview.d, 56);
+    } else if (preview.fixtureKind === 'STERILIZER') {
+      key = 'CLEAN_RACK';
+      fw = 56;
+      fd = 42;
+    } else if (preview.fixtureKind === 'BROTH_COUNTER') {
+      key = 'BROTH_COUNTER';
+      fw = 66;
+      fd = 48;
+    } else {
+      key = 'SAUCE_BAR';
+      fw = 62;
+      fd = 44;
+    }
+  } else if (preview.category === 'STALL' && preview.stallZoneId) {
+    key = STALL_GHOST_SPRITE_MAP[preview.stallZoneId];
+  } else if (preview.category === 'BACKSTAGE_ROOM' && preview.roomKind) {
+    key = ROOM_GHOST_SPRITE_MAP[preview.roomKind];
+    fw = preview.w * 0.72;
+    fd = preview.d * 0.46;
+  }
+
+  if (!key) return false;
+  const gx = preview.wx - fw * 0.5;
+  const gy = preview.wy - fd * 0.5;
+  const isVert = preview.category === 'STALL' && preview.d > preview.w;
+
+  ctx.save();
+  ctx.globalAlpha = preview.valid ? 0.72 : 0.46;
+  const drew = drawIsoFurnitureSprite(ctx, key, {
+    ...makeIsoFoot(gx, gy, fw, fd),
+    flipX: !isVert,
+    isHovered: preview.valid,
+  });
+  ctx.restore();
+  return drew;
+}
+

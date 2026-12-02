@@ -1066,6 +1066,30 @@ export function resolveStoryChoice(world: GameWorld, choice: StoryChoiceOption) 
   if (choice.reputationDelta) {
     world.reputation = Math.max(0, Math.min(100, world.reputation + choice.reputationDelta));
   }
+  if (choice.moraleDelta) {
+    for (const s of world.staff) {
+      s.morale = Math.max(0, Math.min(100, s.morale + choice.moraleDelta));
+      if (choice.moraleDelta >= 15) {
+        s.fatigue = 0;
+      }
+    }
+  }
+  if (choice.rawMaterialBonus && choice.rawMaterialBonus > 0) {
+    world.rawIngredients = Math.min(
+      world.rawIngredientsMax,
+      world.rawIngredients + choice.rawMaterialBonus
+    );
+    if (world.build) {
+      const keys = ['veggie', 'seasoning', 'beverage', 'meat', 'seafood_ice'] as const;
+      const each = Math.max(1, Math.round(choice.rawMaterialBonus / keys.length));
+      for (const k of keys) {
+        world.build.rawMaterials[k] = (world.build.rawMaterials[k] ?? 0) + each;
+      }
+    }
+  }
+  if (choice.festivalEffect) {
+    world.activeFestivalEffect = { ...choice.festivalEffect };
+  }
   if (choice.affectionDelta) {
     const b = world.specialStaffBonds[choice.affectionDelta.staffId];
     if (b) {

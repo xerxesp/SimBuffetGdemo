@@ -1,12 +1,21 @@
 import {
+  BACKSTAGE_BAY_DEFS,
   BACKSTAGE_ROOM_DEFS,
+  computeBaySubRect,
   createDefaultBackstageSlots,
   createDefaultFrontStalls,
+  DEFAULT_STALL_HEIGHT,
+  DEFAULT_STALL_WIDTH,
   DISH_RECIPES,
+  findBayPlacementForRoom,
   FRONT_FIXTURE_COSTS,
+  getBackstageBayDef,
+  getBackstageRoomUnitSpan,
+  getBackstageSlotRoomRect,
   getBrothPrepSeconds,
   getDishRecipeMeta,
   getDormitorySatisfactionBonus,
+  getFreeSegmentsInBay,
   getMapExpansionTier,
   getRawMaterialSeasonalPrice,
   LOGISTICS_UPGRADE_COSTS,
@@ -17,12 +26,20 @@ import {
   UTILITY_RATE_PER_KW_SEC,
   UTILITY_RATE_PER_WATER_SEC,
 } from '../data/buildingConfig';
-import { getFrontHallBounds, getFrontHallEntranceLayout, SEAFOOD_CATALOG } from '../data/gameConfig';
+import {
+  getFrontHallBounds,
+  getFrontHallEntranceLayout,
+  getRequiredTraitForStall,
+  SEAFOOD_CATALOG,
+  staffHasTrait,
+} from '../data/gameConfig';
+import { findNearestFrontBackArchway } from '../data/policyAndTechConfig';
 import {
   BackstageRoomKind,
   BackstageRoomSlot,
   BuffetZoneId,
   BuildSystemState,
+  CustomerParty,
   DiningTable,
   DynamicGuestWalker,
   FacilitySceneId,
@@ -136,68 +153,104 @@ export function createEmptyBuildState(): BuildSystemState {
  */
 export function ensureBuildState(world: GameWorld): BuildSystemState {
   if (world.build) {
-    // Keep slot geometry synced with the fixed 3-exit-aligned backstage layout while preserving built rooms
-    const canonical = createDefaultBackstageSlots();
-    if (world.build.backstageSlots.length !== canonical.length) {
-      const prevMap = new Map(world.build.backstageSlots.map((s) => [s.slotId, s]));
-      world.build.backstageSlots = canonical.map((c) => {
-        const old = prevMap.get(c.slotId);
-        return old ? { ...c, roomKind: old.roomKind, level: old.level } : c;
-      });
-    } else {
-      for (let i = 0; i < canonical.length; i++) {
-        const cur = world.build.backstageSlots[i];
-        const ref = canonical[i];
-        if (cur && ref && cur.slotId === ref.slotId && (cur.x !== ref.x || cur.y !== ref.y || cur.w !== ref.w || cur.h !== ref.h)) {
-          cur.label = ref.label;
-          cur.minShopLevel = ref.minShopLevel;
-          cur.x = ref.x;
-          cur.y = ref.y;
-          cur.w = ref.w;
-          cur.h = ref.h;
-          cur.doorX = ref.doorX;
-          cur.doorY = ref.doorY;
-        }
-      }
-    }
-    // Migrate legacy male/female shower rooms into unified shower_room
+    // Normalize all built backstage rooms to uniform full-size bays (1 room per equal bay, no S/M/L split)
+    const usedBayIds = new Set<string>();
+    const migratedBackstage: BackstageRoomSlot[] = [];
     for (const slot of world.build.backstageSlots) {
-      const legacyKind = slot.roomKind as string | null;
+      if (!slot.roomKind) continue;
+      const legacyKind = slot.roomKind as string;
       if (legacyKind === 'shower_male' || legacyKind === 'shower_female') {
         slot.roomKind = 'shower_room';
       }
+      let targetBay =
+        (slot.bayId ? getBackstageBayDef(slot.bayId) : undefined) ??
+        getBackstageBayDef(slot.slotId);
+      if (!targetBay || usedBayIds.has(targetBay.bayId)) {
+        targetBay = BACKSTAGE_BAY_DEFS.find((b) => !usedBayIds.has(b.bayId));
+      }
+      if (!targetBay) continue;
+      usedBayIds.add(targetBay.bayId);
+      const span = getBackstageRoomUnitSpan(slot.roomKind);
+      const rect = computeBaySubRect(targetBay, 0, span);
+      slot.bayId = targetBay.bayId;
+      slot.label = targetBay.label;
+      slot.bayUnitStart = 0;
+      slot.bayUnitSpan = span;
+      slot.minShopLevel = targetBay.minShopLevel;
+      slot.x = rect.x;
+      slot.y = rect.y;
+      slot.w = rect.w;
+      slot.h = rect.h;
+      slot.doorX = rect.doorX;
+      slot.doorY = rect.doorY;
+      migratedBackstage.push(slot);
     }
+    world.build.backstageSlots = migratedBackstage;
+
+    // Strip legacy unbuilt fixed stall pads so only player-placed built stalls remain
+    world.build.frontStalls = world.build.frontStalls.filter((s) => s.zoneId !== null);
     return world.build;
   }
   const b = createEmptyBuildState();
-  // Legacy save migration: pre-populate starter 5 backstage rooms + existing tables/zones
+  // Legacy save migration: pre-populate starter backstage rooms (1 per uniform bay) + built front stalls
   const hasExistingTables = world.tables.some((t) => t.status !== 'LOCKED');
   if (world.day > 1 || hasExistingTables) {
-    const starterRooms: BackstageRoomKind[] = [
-      'equipment_room',
-      'warehouse_basic',
-      'dish_washroom',
-      'office',
-      'dormitory',
+    const starterRooms: Array<{ bayId: string; kind: BackstageRoomKind }> = [
+      { bayId: 'bs_1', kind: 'equipment_room' },
+      { bayId: 'bs_2', kind: 'dish_washroom' },
+      { bayId: 'bs_3', kind: 'warehouse_basic' },
+      { bayId: 'bs_4', kind: 'office' },
+      { bayId: 'bs_5', kind: 'dormitory' },
     ];
-    starterRooms.forEach((kind, i) => {
-      if (b.backstageSlots[i]) {
-        b.backstageSlots[i].roomKind = kind;
-        b.backstageSlots[i].level = 1;
-      }
-    });
     if (world.shopLevel >= 2) {
-      if (b.backstageSlots[5]) b.backstageSlots[5].roomKind = 'hot_kitchen';
-      if (b.backstageSlots[6]) b.backstageSlots[6].roomKind = 'restroom';
+      starterRooms.push(
+        { bayId: 'bs_6', kind: 'hot_kitchen' },
+        { bayId: 'bs_7', kind: 'restroom' }
+      );
     }
-    const starterZones: BuffetZoneId[] = ['ice_seafood', 'hotpot_sides', 'drinks_dessert'];
-    starterZones.forEach((z, idx) => {
-      const stall = b.frontStalls[idx];
-      if (stall) {
-        stall.zoneId = z;
-        stall.rawBuffer = 12;
-        stall.dishConfigs = getStarterDishConfigsForZone(z, b.researchedDishIds, stall.level);
-      }
+    for (const item of starterRooms) {
+      const bay = getBackstageBayDef(item.bayId);
+      if (!bay) continue;
+      const span = getBackstageRoomUnitSpan(item.kind);
+      const rect = computeBaySubRect(bay, 0, span);
+      b.backstageSlots.push({
+        slotId: nextBuildId(bay.bayId),
+        label: bay.label,
+        minShopLevel: bay.minShopLevel,
+        x: rect.x,
+        y: rect.y,
+        w: rect.w,
+        h: rect.h,
+        doorX: rect.doorX,
+        doorY: rect.doorY,
+        roomKind: item.kind,
+        level: 1,
+        bayId: bay.bayId,
+        bayUnitStart: 0,
+        bayUnitSpan: span,
+      });
+    }
+    const starterZones: Array<{ zoneId: BuffetZoneId; x: number; y: number }> = [
+      { zoneId: 'ice_seafood', x: 210, y: 118 },
+      { zoneId: 'hotpot_sides', x: 616, y: 118 },
+      { zoneId: 'drinks_dessert', x: 1020, y: 118 },
+    ];
+    starterZones.forEach((sz, idx) => {
+      b.frontStalls.push({
+        padId: nextBuildId('stall'),
+        label: `${STALL_TYPE_DEFS[sz.zoneId].shortName} #${idx + 1}`,
+        minShopLevel: STALL_TYPE_DEFS[sz.zoneId].minShopLevel,
+        x: sz.x,
+        y: sz.y,
+        w: DEFAULT_STALL_WIDTH,
+        h: DEFAULT_STALL_HEIGHT,
+        orientation: 'HORIZONTAL',
+        zoneId: sz.zoneId,
+        level: 1,
+        rawBuffer: 12,
+        dishConfigs: getStarterDishConfigsForZone(sz.zoneId, b.researchedDishIds, 1),
+        assignedStaffIds: [],
+      });
     });
     b.frontFixtures.push(
       { id: nextBuildId('fix'), kind: 'STERILIZER', x: 220, y: 230, stock: 16, maxStock: 24 },
@@ -615,22 +668,19 @@ export function canOpenShopWithBuildings(world: GameWorld): { ok: boolean; reaso
 
 export function buildBackstageRoom(
   world: GameWorld,
-  slotId: string,
-  kind: BackstageRoomKind
+  bayId: string,
+  kind: BackstageRoomKind,
+  preferredUnitStart?: number
 ): boolean {
   if (world.phase !== 'PREP') {
     pushBuildAlert(world, '仅限每周筹备阶段进行建筑建造！', 'warning');
     return false;
   }
   const build = ensureBuildState(world);
-  const slot = build.backstageSlots.find((s) => s.slotId === slotId);
-  if (!slot) return false;
-  if (slot.minShopLevel > world.shopLevel) {
-    pushBuildAlert(world, `该后场区域需店铺扩建至 Lv.${slot.minShopLevel} 解锁！`, 'warning');
-    return false;
-  }
-  if (slot.roomKind !== null) {
-    pushBuildAlert(world, '该区域已有房间，请先升级或拆除。', 'warning');
+  const bay = getBackstageBayDef(bayId);
+  if (!bay) return false;
+  if (bay.minShopLevel > world.shopLevel) {
+    pushBuildAlert(world, `该后场区域需店铺扩建至 Lv.${bay.minShopLevel} 解锁！`, 'warning');
     return false;
   }
   const def = BACKSTAGE_ROOM_DEFS[kind];
@@ -638,13 +688,45 @@ export function buildBackstageRoom(
     pushBuildAlert(world, `「${def.name}」全场仅限建造 1 间，请直接升级现有房间。`, 'warning');
     return false;
   }
+  const unitSpan = getBackstageRoomUnitSpan(kind);
+  const freeSegs = getFreeSegmentsInBay(build.backstageSlots, bay.bayId);
+  let chosenStart: number | null = null;
+  if (typeof preferredUnitStart === 'number') {
+    const seg = freeSegs.find(
+      (s) => preferredUnitStart >= s.unitStart && preferredUnitStart + unitSpan <= s.unitStart + s.unitSpan
+    );
+    if (seg) chosenStart = preferredUnitStart;
+  }
+  if (chosenStart === null) {
+    const seg = freeSegs.find((s) => s.unitSpan >= unitSpan);
+    if (seg) chosenStart = seg.unitStart;
+  }
+  if (chosenStart === null) {
+    pushBuildAlert(world, `该后场房位剩余空间不足以容纳「${def.name}」（${def.sizeLabel}）。`, 'warning');
+    return false;
+  }
   if (world.cash < def.buildCost) {
     pushBuildAlert(world, `资金不足！建造「${def.name}」需 ¥${def.buildCost}。`, 'warning');
     return false;
   }
   world.cash -= def.buildCost;
-  slot.roomKind = kind;
-  slot.level = 1;
+  const rect = computeBaySubRect(bay, chosenStart, unitSpan);
+  build.backstageSlots.push({
+    slotId: nextBuildId(bay.bayId),
+    label: bay.label,
+    minShopLevel: bay.minShopLevel,
+    x: rect.x,
+    y: rect.y,
+    w: rect.w,
+    h: rect.h,
+    doorX: rect.doorX,
+    doorY: rect.doorY,
+    roomKind: kind,
+    level: 1,
+    bayId: bay.bayId,
+    bayUnitStart: chosenStart,
+    bayUnitSpan: unitSpan,
+  });
   if (kind === 'dish_washroom' && world.cleanDishes < 14) {
     world.cleanDishes = 14;
     world.dishwareMax = Math.max(world.dishwareMax, 24);
@@ -654,7 +736,7 @@ export function buildBackstageRoom(
   }
   recomputeBuildMetrics(world);
   markConstructionClosureIfNeeded(world, `建造「${def.name}」`);
-  pushBuildAlert(world, `已建成后场「${def.name}」（-¥${def.buildCost}）。`, 'success');
+  pushBuildAlert(world, `已建成后场「${def.name}」（${def.sizeLabel}，-¥${def.buildCost}）。`, 'success');
   sound.playUpgrade();
   return true;
 }
@@ -718,16 +800,17 @@ export function demolishBackstageRoom(world: GameWorld, slotId: string): boolean
     return false;
   }
   const build = ensureBuildState(world);
-  const slot = build.backstageSlots.find((s) => s.slotId === slotId);
+  const idx = build.backstageSlots.findIndex((s) => s.slotId === slotId);
+  if (idx < 0) return false;
+  const slot = build.backstageSlots[idx];
   if (!slot || !slot.roomKind) return false;
   const def = BACKSTAGE_ROOM_DEFS[slot.roomKind];
   const refund = Math.round(def.buildCost * 0.45);
   world.cash += refund;
-  slot.roomKind = null;
-  slot.level = 1;
+  build.backstageSlots.splice(idx, 1);
   recomputeBuildMetrics(world);
   markConstructionClosureIfNeeded(world, `拆除「${def.name}」`);
-  pushBuildAlert(world, `已拆除「${def.name}」，回收残值 +¥${refund}。`, 'info');
+  pushBuildAlert(world, `已拆除「${def.name}」，释放房位并回收残值 +¥${refund}。`, 'info');
   sound.playClick();
   return true;
 }
@@ -736,44 +819,98 @@ export function demolishBackstageRoom(world: GameWorld, slotId: string): boolean
 // FRONT-HALL STALL BUILD / UPGRADE / CONFIG / DEMOLISH
 // ==========================================
 
+/**
+ * Returns the exact service position BEHIND a stall where chefs/catchers & substituting managers stand.
+ */
+export function getStallChefStandPoint(
+  stall: FrontStallSlot,
+  shopLevel: number
+): { x: number; y: number } {
+  const bounds = getFrontHallBounds(shopLevel);
+  if (stall.orientation === 'VERTICAL') {
+    const standX = stall.x < 160 ? Math.max(22, stall.x - 16) : Math.min(bounds.width - 22, stall.x + stall.w + 16);
+    return {
+      x: standX,
+      y: stall.y + stall.h * 0.5,
+    };
+  }
+  // Horizontal stalls: chef stands BEHIND on the north side (stall.y - 18) unless tucked right against south wall
+  const nearSouthWall = stall.y > bounds.height - 96;
+  const standY = nearSouthWall
+    ? Math.min(bounds.height - 20, stall.y + stall.h + 18)
+    : Math.max(36, stall.y - 18);
+  return {
+    x: stall.x + stall.w * 0.5,
+    y: standY,
+  };
+}
+
+/**
+ * Returns the customer-facing pickup position IN FRONT of a stall.
+ */
+export function getStallGuestStandPoint(stall: FrontStallSlot, shopLevel = 1): { x: number; y: number } {
+  const bounds = getFrontHallBounds(shopLevel);
+  if (stall.orientation === 'VERTICAL') {
+    const standX = stall.x < 160 ? stall.x + stall.w + 16 : stall.x - 16;
+    return {
+      x: standX,
+      y: stall.y + stall.h * 0.5,
+    };
+  }
+  const nearSouthWall = stall.y > bounds.height - 96;
+  const standY = nearSouthWall ? stall.y - 16 : stall.y + stall.h + 16;
+  return {
+    x: stall.x + stall.w * 0.5,
+    y: standY,
+  };
+}
+
 export function buildFrontStall(
   world: GameWorld,
-  padId: string,
-  zoneId: BuffetZoneId
+  zoneId: BuffetZoneId,
+  wx: number,
+  wy: number
 ): boolean {
   if (world.phase !== 'PREP') {
     pushBuildAlert(world, '仅限筹备阶段建造前场档口！', 'warning');
     return false;
   }
   const build = ensureBuildState(world);
-  const stall = build.frontStalls.find((s) => s.padId === padId);
-  if (!stall) return false;
-  if (stall.minShopLevel > world.shopLevel) {
-    pushBuildAlert(world, `该档口区位需店铺扩建至 Lv.${stall.minShopLevel} 解锁！`, 'warning');
-    return false;
-  }
-  if (stall.zoneId !== null) {
-    pushBuildAlert(world, '该区位已建成档口，请先拆除再改建。', 'warning');
+  const check = validateStallPlacement(world, zoneId, wx, wy);
+  if (!check.ok) {
+    pushBuildAlert(world, check.reason ?? '该位置无法建造档口', 'warning');
     return false;
   }
   const def = STALL_TYPE_DEFS[zoneId];
-  if (world.cash < def.buildCost) {
-    pushBuildAlert(world, `资金不足！建造「${def.name}」需 ¥${def.buildCost}。`, 'warning');
-    return false;
-  }
+  const existingCount = getBuiltStallCount(build);
   world.cash -= def.buildCost;
-  stall.zoneId = zoneId;
-  stall.level = 1;
-  stall.rawBuffer = 0;
-  stall.assignedStaffIds = [];
-  stall.dishConfigs = getStarterDishConfigsForZone(zoneId, build.researchedDishIds, 1);
-  // Pre-seed starter stock for day 1 usability if warehouse already has raw materials
-  for (const dc of stall.dishConfigs) {
+  const dishConfigs = getStarterDishConfigsForZone(zoneId, build.researchedDishIds, 1);
+  for (const dc of dishConfigs) {
     dc.currentStock = 4;
   }
+  const newStall: FrontStallSlot = {
+    padId: nextBuildId('stall'),
+    label: `${def.shortName} #${existingCount + 1}`,
+    minShopLevel: def.minShopLevel,
+    x: Math.round(check.wx - check.w * 0.5),
+    y: Math.round(check.wy - check.h * 0.5),
+    w: check.w,
+    h: check.h,
+    orientation: 'HORIZONTAL',
+    zoneId,
+    level: 1,
+    rawBuffer: 0,
+    dishConfigs,
+    assignedStaffIds: [],
+  };
+  build.frontStalls.push(newStall);
   recomputeBuildMetrics(world);
   markConstructionClosureIfNeeded(world, `建造前场「${def.name}」`);
-  pushBuildAlert(world, `已在 ${stall.label} 建成「${def.name}」（-¥${def.buildCost}）！`, 'success');
+  pushBuildAlert(
+    world,
+    `已在前场建成「${def.name}」（当前 ${existingCount + 1}/${getMapExpansionTier(world.shopLevel).maxStalls} 档，-¥${def.buildCost}）！`,
+    'success'
+  );
   sound.playUpgrade();
   return true;
 }
@@ -815,23 +952,23 @@ export function demolishFrontStall(world: GameWorld, padId: string): boolean {
     return false;
   }
   const build = ensureBuildState(world);
-  const stall = build.frontStalls.find((s) => s.padId === padId);
+  const idx = build.frontStalls.findIndex((s) => s.padId === padId);
+  if (idx < 0) return false;
+  const stall = build.frontStalls[idx];
   if (!stall || !stall.zoneId) return false;
   const def = STALL_TYPE_DEFS[stall.zoneId];
   const refund = Math.round(def.buildCost * 0.45);
   world.cash += refund;
-  // Unassign any staff assigned to this stall
   for (const s of world.staff) {
     if (s.assignedStallPadId === padId) s.assignedStallPadId = null;
   }
-  stall.zoneId = null;
-  stall.level = 1;
-  stall.rawBuffer = 0;
-  stall.dishConfigs = [];
-  stall.assignedStaffIds = [];
+  if (world.player.substitutingStallPadId === padId) {
+    world.player.substitutingStallPadId = null;
+  }
+  build.frontStalls.splice(idx, 1);
   recomputeBuildMetrics(world);
   markConstructionClosureIfNeeded(world, `拆除「${def.name}」`);
-  pushBuildAlert(world, `已拆除 ${stall.label} 的「${def.name}」，返还 +¥${refund}。`, 'info');
+  pushBuildAlert(world, `已拆除「${def.name}」，返还残值 +¥${refund}。`, 'info');
   sound.playClick();
   return true;
 }
@@ -940,20 +1077,19 @@ export function toggleAssignStaffToStall(
   staff.carrying = 'NONE';
   staff.carryAmount = 0;
   staff.carryBrothId = null;
-  const standX = stall.x + stall.w * 0.5;
-  const standY = Math.min(getFrontHallBounds(world.shopLevel).height - 28, stall.y + stall.h + 16);
-  staff.homeX = standX;
-  staff.homeY = standY;
+  const chefStand = getStallChefStandPoint(stall, world.shopLevel);
+  staff.homeX = chefStand.x;
+  staff.homeY = chefStand.y;
   staff.taskQueue = [
     {
       type: 'WALK_TO',
-      targetX: standX,
-      targetY: standY,
+      targetX: chefStand.x,
+      targetY: chefStand.y,
       duration: 0.05,
     },
   ];
   staff.activeTaskLabel = `前往驻守·${def.shortName}`;
-  pushBuildAlert(world, `已指派 ${staff.name} 专属驻守「${def.name}」，正直接前往档口。`, 'success');
+  pushBuildAlert(world, `已指派 ${staff.name} 专属驻守「${def.name}」后方操作位。`, 'success');
   sound.playClick();
   return true;
 }
@@ -991,7 +1127,9 @@ export function computeStaffStallEfficiency(staff: HiredStaff, zoneId: BuffetZon
   effectiveMultiplier: number;
 } {
   const def = STALL_TYPE_DEFS[zoneId];
-  const isPreferredRole = def.preferredRoles.includes(staff.role);
+  const reqTrait = getRequiredTraitForStall(zoneId);
+  const isPreferredRole =
+    def.preferredRoles.includes(staff.role) || staffHasTrait(staff, reqTrait);
   const specialistBonusPct = isPreferredRole ? 25 : 0;
   const tierBonus = (staff.tier - 1) * 0.12;
   const moraleFactor = staff.morale >= 80 ? 1.08 : staff.morale < 40 ? 0.85 : 1.0;
@@ -1152,7 +1290,8 @@ export function getBuiltBackstageSlotAt(
   if (!world.build) return null;
   for (const slot of world.build.backstageSlots) {
     if (slot.minShopLevel > world.shopLevel || !slot.roomKind) continue;
-    if (x >= slot.x + 2 && x <= slot.x + slot.w - 2 && localY >= slot.y + 2 && localY <= slot.y + slot.h - 2) {
+    const r = getBackstageSlotRoomRect(slot);
+    if (x >= r.x + 2 && x <= r.x + r.w - 2 && localY >= r.y + 2 && localY <= r.y + r.h - 2) {
       return slot;
     }
   }
@@ -1181,7 +1320,6 @@ export function validateStallPlacement(
   wy: number
 ): {
   ok: boolean;
-  padId?: string;
   wx: number;
   wy: number;
   w: number;
@@ -1190,53 +1328,134 @@ export function validateStallPlacement(
 } {
   const build = ensureBuildState(world);
   const def = STALL_TYPE_DEFS[zoneId];
-  const pad = build.frontStalls.find(
-    (s) =>
-      s.minShopLevel <= world.shopLevel &&
-      wx >= s.x - 16 &&
-      wx <= s.x + s.w + 16 &&
-      wy >= s.y - 16 &&
-      wy <= s.y + s.h + 16
-  );
-  if (!pad) {
+  const tier = getMapExpansionTier(world.shopLevel);
+  const bounds = getFrontHallBounds(world.shopLevel);
+  const entrance = getFrontHallEntranceLayout(world.shopLevel);
+
+  const w = DEFAULT_STALL_WIDTH;
+  const h = DEFAULT_STALL_HEIGHT;
+  // Smooth free placement with zero fixed-pad or coarse-grid snapping
+  const snappedX = Math.round(wx);
+  const snappedY = Math.round(wy);
+  const left = snappedX - w * 0.5;
+  const right = snappedX + w * 0.5;
+  const top = snappedY - h * 0.5;
+  const bottom = snappedY + h * 0.5;
+
+  if (def.minShopLevel > world.shopLevel) {
     return {
       ok: false,
-      wx,
-      wy,
-      w: 176,
-      h: 72,
-      reason: '请拖至前场带有 + 号的固定档口位上',
+      wx: snappedX,
+      wy: snappedY,
+      w,
+      h,
+      reason: `需店铺升至 Lv.${def.minShopLevel} 才可建造「${def.name}」`,
     };
   }
-  if (pad.zoneId !== null) {
+  if (getBuiltStallCount(build) >= tier.maxStalls) {
     return {
       ok: false,
-      padId: pad.padId,
-      wx: pad.x + pad.w * 0.5,
-      wy: pad.y + pad.h * 0.5,
-      w: pad.w,
-      h: pad.h,
-      reason: '该档口位已有建筑，请先拆除或换空位',
+      wx: snappedX,
+      wy: snappedY,
+      w,
+      h,
+      reason: `当前 Lv.${world.shopLevel} 最多建造 ${tier.maxStalls} 个档口，请扩建店铺提高上限`,
     };
+  }
+  if (left < 44 || right > bounds.width - 44 || top < 74 || bottom > bounds.height - 64) {
+    return {
+      ok: false,
+      wx: snappedX,
+      wy: snappedY,
+      w,
+      h,
+      reason: '超出前场可建造范围（需保留外墙间距与档口后方厨师站位）',
+    };
+  }
+  if (
+    right > entrance.reception.x - 86 &&
+    left < entrance.reception.x + 86 &&
+    bottom > entrance.reception.y - 82 &&
+    top < entrance.reception.y + 82
+  ) {
+    return {
+      ok: false,
+      wx: snappedX,
+      wy: snappedY,
+      w,
+      h,
+      reason: '不能阻挡迎宾台与正门入口通道',
+    };
+  }
+  for (const s of build.frontStalls) {
+    if (!s.zoneId) continue;
+    if (
+      right + 14 > s.x &&
+      left - 14 < s.x + s.w &&
+      bottom + 26 > s.y &&
+      top - 26 < s.y + s.h
+    ) {
+      return {
+        ok: false,
+        wx: snappedX,
+        wy: snappedY,
+        w,
+        h,
+        reason: '与现有档口过近，请保留厨师通行空间',
+      };
+    }
+  }
+  for (const t of world.tables) {
+    if (t.status === 'LOCKED') continue;
+    if (
+      t.x > left - 36 &&
+      t.x < right + 36 &&
+      t.y > top - 34 &&
+      t.y < bottom + 34
+    ) {
+      return {
+        ok: false,
+        wx: snappedX,
+        wy: snappedY,
+        w,
+        h,
+        reason: '与现有餐桌重叠或过近',
+      };
+    }
+  }
+  for (const f of build.frontFixtures) {
+    if (
+      f.x > left - 16 &&
+      f.x < right + 16 &&
+      f.y > top - 14 &&
+      f.y < bottom + 14
+    ) {
+      return {
+        ok: false,
+        wx: snappedX,
+        wy: snappedY,
+        w,
+        h,
+        reason: '与现有前场设施重叠',
+      };
+    }
   }
   if (world.cash < def.buildCost) {
     return {
       ok: false,
-      padId: pad.padId,
-      wx: pad.x + pad.w * 0.5,
-      wy: pad.y + pad.h * 0.5,
-      w: pad.w,
-      h: pad.h,
+      wx: snappedX,
+      wy: snappedY,
+      w,
+      h,
       reason: `资金不足，需 ¥${def.buildCost}`,
     };
   }
   return {
     ok: true,
-    padId: pad.padId,
-    wx: pad.x + pad.w * 0.5,
-    wy: pad.y + pad.h * 0.5,
-    w: pad.w,
-    h: pad.h,
+    wx: snappedX,
+    wy: snappedY,
+    w,
+    h,
   };
 }
 
@@ -1247,7 +1466,9 @@ export function validateBackstagePlacement(
   localY: number
 ): {
   ok: boolean;
-  slotId?: string;
+  bayId?: string;
+  unitStart?: number;
+  unitSpan?: number;
   wx: number;
   wy: number;
   w: number;
@@ -1256,64 +1477,55 @@ export function validateBackstagePlacement(
 } {
   const build = ensureBuildState(world);
   const def = BACKSTAGE_ROOM_DEFS[roomKind];
-  const slot = build.backstageSlots.find(
-    (s) =>
-      s.minShopLevel <= world.shopLevel &&
-      wx >= s.x - 10 &&
-      wx <= s.x + s.w + 10 &&
-      localY >= s.y - 10 &&
-      localY <= s.y + s.h + 10
-  );
-  if (!slot) {
+  const res = findBayPlacementForRoom(build.backstageSlots, world.shopLevel, roomKind, wx, localY);
+  const centerX = res.x + res.w * 0.5;
+  const centerY = res.y + res.h * 0.5 + BACKSTAGE_WORLD_OFFSET_Y;
+  if (!res.ok) {
     return {
       ok: false,
-      wx,
-      wy: localY + BACKSTAGE_WORLD_OFFSET_Y,
-      w: 172,
-      h: 220,
-      reason: '请拖至后场已解锁的 + 号空房位上',
-    };
-  }
-  if (slot.roomKind !== null) {
-    return {
-      ok: false,
-      slotId: slot.slotId,
-      wx: slot.x + slot.w * 0.5,
-      wy: slot.y + slot.h * 0.5 + BACKSTAGE_WORLD_OFFSET_Y,
-      w: slot.w,
-      h: slot.h,
-      reason: '该后场区域已建造房间',
+      bayId: res.bayId,
+      wx: centerX,
+      wy: centerY,
+      w: res.w,
+      h: res.h,
+      reason: res.reason ?? '请拖至后场可用房位区域内',
     };
   }
   if (def.unique && build.backstageSlots.some((s) => s.roomKind === roomKind)) {
     return {
       ok: false,
-      slotId: slot.slotId,
-      wx: slot.x + slot.w * 0.5,
-      wy: slot.y + slot.h * 0.5 + BACKSTAGE_WORLD_OFFSET_Y,
-      w: slot.w,
-      h: slot.h,
+      bayId: res.bayId,
+      unitStart: res.unitStart,
+      unitSpan: res.unitSpan,
+      wx: centerX,
+      wy: centerY,
+      w: res.w,
+      h: res.h,
       reason: `「${def.name}」全场仅限建造 1 间`,
     };
   }
   if (world.cash < def.buildCost) {
     return {
       ok: false,
-      slotId: slot.slotId,
-      wx: slot.x + slot.w * 0.5,
-      wy: slot.y + slot.h * 0.5 + BACKSTAGE_WORLD_OFFSET_Y,
-      w: slot.w,
-      h: slot.h,
+      bayId: res.bayId,
+      unitStart: res.unitStart,
+      unitSpan: res.unitSpan,
+      wx: centerX,
+      wy: centerY,
+      w: res.w,
+      h: res.h,
       reason: `资金不足，需 ¥${def.buildCost}`,
     };
   }
   return {
     ok: true,
-    slotId: slot.slotId,
-    wx: slot.x + slot.w * 0.5,
-    wy: slot.y + slot.h * 0.5 + BACKSTAGE_WORLD_OFFSET_Y,
-    w: slot.w,
-    h: slot.h,
+    bayId: res.bayId,
+    unitStart: res.unitStart,
+    unitSpan: res.unitSpan,
+    wx: centerX,
+    wy: centerY,
+    w: res.w,
+    h: res.h,
   };
 }
 
@@ -1334,24 +1546,21 @@ export function validateDemolishAtPoint(
   const build = ensureBuildState(world);
   if (wy < -12) {
     const localY = wy - BACKSTAGE_WORLD_OFFSET_Y;
-    const slot = build.backstageSlots.find(
-      (s) =>
-        s.minShopLevel <= world.shopLevel &&
-        s.roomKind !== null &&
-        wx >= s.x &&
-        wx <= s.x + s.w &&
-        localY >= s.y &&
-        localY <= s.y + s.h
-    );
+    const slot = build.backstageSlots.find((s) => {
+      if (s.minShopLevel > world.shopLevel || s.roomKind === null) return false;
+      const r = getBackstageSlotRoomRect(s);
+      return wx >= r.x && wx <= r.x + r.w && localY >= r.y && localY <= r.y + r.h;
+    });
     if (slot && slot.roomKind) {
+      const r = getBackstageSlotRoomRect(slot);
       return {
         ok: true,
         targetType: 'BACKSTAGE_ROOM',
         targetId: slot.slotId,
-        wx: slot.x + slot.w * 0.5,
-        wy: slot.y + slot.h * 0.5 + BACKSTAGE_WORLD_OFFSET_Y,
-        w: slot.w,
-        h: slot.h,
+        wx: r.x + r.w * 0.5,
+        wy: r.y + r.h * 0.5 + BACKSTAGE_WORLD_OFFSET_Y,
+        w: r.w,
+        h: r.h,
         label: BACKSTAGE_ROOM_DEFS[slot.roomKind].name,
       };
     }
@@ -1416,7 +1625,7 @@ export function validateDemolishAtPoint(
 }
 
 // ==========================================
-// FREE-PLACED FRONT-HALL FIXTURES (TABLE / STERILIZER / SAUCE_BAR)
+// FREE-PLACED FRONT-HALL FIXTURES (TABLE / STERILIZER / SAUCE_BAR / BROTH_COUNTER)
 // ==========================================
 
 export function validateFrontPlacement(
@@ -1431,37 +1640,38 @@ export function validateFrontPlacement(
   const snappedX = Math.round(wx / 24) * 24;
   const snappedY = Math.round(wy / 24) * 24;
 
-  const padMarginX = kind === 'TABLE' ? 54 : 38;
-  const padMarginY = kind === 'TABLE' ? 48 : 36;
-  if (
-    snappedX < 135 ||
-    snappedX > bounds.width - padMarginX - 40 ||
-    snappedY < 210 ||
-    snappedY > bounds.height - padMarginY - 26
-  ) {
-    return { ok: false, snappedX, snappedY, reason: '超出前场可建造区域（请避开北墙通道与外墙）' };
+  // Req 2: Non-table fixtures (STERILIZER, SAUCE_BAR, BROTH_COUNTER) can be placed right next to stalls!
+  const isTable = kind === 'TABLE';
+  const minX = isTable ? 120 : 68;
+  const maxX = isTable ? bounds.width - 88 : bounds.width - 64;
+  const minY = isTable ? 192 : 108;
+  const maxY = isTable ? bounds.height - 74 : bounds.height - 62;
+  if (snappedX < minX || snappedX > maxX || snappedY < minY || snappedY > maxY) {
+    return { ok: false, snappedX, snappedY, reason: '超出前场可建造区域（请避开外墙与北侧后厨通道）' };
   }
   // Keep reception & front door entrance clear
   if (
-    Math.abs(snappedX - entrance.reception.x) < 95 &&
-    Math.abs(snappedY - entrance.reception.y) < 95
+    Math.abs(snappedX - entrance.reception.x) < 92 &&
+    Math.abs(snappedY - entrance.reception.y) < 92
   ) {
     return { ok: false, snappedX, snappedY, reason: '不能阻挡迎宾台与正门入口通道' };
   }
-  // Check stall pads collision
+  // Check built stalls collision (non-table fixtures only require small non-overlapping buffer so they can sit right next to stalls!)
+  const stallPadX = isTable ? 32 : 14;
+  const stallPadY = isTable ? 28 : 12;
   for (const stall of build.frontStalls) {
-    if (stall.minShopLevel > world.shopLevel) continue;
+    if (!stall.zoneId) continue;
     if (
-      snappedX > stall.x - 36 &&
-      snappedX < stall.x + stall.w + 36 &&
-      snappedY > stall.y - 34 &&
-      snappedY < stall.y + stall.h + 34
+      snappedX > stall.x - stallPadX &&
+      snappedX < stall.x + stall.w + stallPadX &&
+      snappedY > stall.y - stallPadY &&
+      snappedY < stall.y + stall.h + stallPadY
     ) {
-      return { ok: false, snappedX, snappedY, reason: '与固定档口区位重叠' };
+      return { ok: false, snappedX, snappedY, reason: '与前场档口主体重叠' };
     }
   }
   // Check existing tables
-  const minDistTable = kind === 'TABLE' ? 88 : 66;
+  const minDistTable = isTable ? 88 : 64;
   for (const t of world.tables) {
     if (t.status === 'LOCKED') continue;
     if (Math.hypot(t.x - snappedX, t.y - snappedY) < minDistTable) {
@@ -1469,7 +1679,7 @@ export function validateFrontPlacement(
     }
   }
   // Check existing fixtures
-  const minDistFix = kind === 'TABLE' ? 66 : 56;
+  const minDistFix = isTable ? 64 : 52;
   for (const f of build.frontFixtures) {
     if (Math.hypot(f.x - snappedX, f.y - snappedY) < minDistFix) {
       return { ok: false, snappedX, snappedY, reason: '距离现有前场设施过近' };
@@ -1898,13 +2108,30 @@ function moveEntityToward(
   speed: number,
   dt: number
 ): boolean {
-  const dx = tx - ent.x;
-  const dy = ty - ent.y;
+  // Smoothly cross through the nearest open front-back archway when moving between dining hall (y >= 0) and backstage (y < 0)
+  let nextX = tx;
+  let nextY = ty;
+  if ((ent.y >= 0 && ty < 0) || (ent.y < 0 && ty >= 0)) {
+    const arch = findNearestFrontBackArchway((ent.x + tx) * 0.5);
+    if (Math.abs(ent.x - arch.x) > 22) {
+      nextX = arch.x;
+      nextY = ent.y >= 0 ? 20 : -322;
+    } else if (ent.y >= 0 && ent.y > 24) {
+      nextX = arch.x;
+      nextY = 20;
+    } else if (ent.y < 0 && ent.y < -332) {
+      nextX = arch.x;
+      nextY = -322;
+    }
+  }
+
+  const dx = nextX - ent.x;
+  const dy = nextY - ent.y;
   const dist = Math.hypot(dx, dy);
   if (dist <= 6) {
-    ent.x = tx;
-    ent.y = ty;
-    return true;
+    ent.x = nextX;
+    ent.y = nextY;
+    return Math.hypot(tx - ent.x, ty - ent.y) <= 12;
   }
   const step = Math.min(dist, speed * dt);
   ent.x += (dx / dist) * step;
@@ -2017,7 +2244,7 @@ export function tickBuildingSystem(world: GameWorld, dt: number): void {
   }
 
   // 6. Stall Chef Production (CHEF_PRODUCE consumes stall.rawBuffer hauled from warehouse by servers!)
-  // Self-serve & catch-staff stalls rely directly on servers/auto-carts physically carrying stock from warehouse!
+  // Also supports Manager substituting (代班) behind the stall if Manager holds the required trait!
   if (world.phase === 'PLAYING' && !build.powerOutage) {
     for (const stall of build.frontStalls) {
       if (!stall.zoneId) continue;
@@ -2026,11 +2253,15 @@ export function tickBuildingSystem(world: GameWorld, dt: number): void {
       const activeAssignedStaff = stall.assignedStaffIds
         .map((id) => world.staff.find((m) => m.id === id))
         .filter((st): st is HiredStaff => Boolean(st && !st.isResting));
-      if (activeAssignedStaff.length <= 0) continue;
-      const staffEffSum = activeAssignedStaff.reduce(
-        (sum, st) => sum + computeStaffStallEfficiency(st, stall.zoneId!).effectiveMultiplier,
-        0
-      );
+      const managerSubHere =
+        world.activeScene === 'DINING_HALL' &&
+        world.player.substitutingStallPadId === stall.padId;
+      if (activeAssignedStaff.length <= 0 && !managerSubHere) continue;
+      const staffEffSum =
+        activeAssignedStaff.reduce(
+          (sum, st) => sum + computeStaffStallEfficiency(st, stall.zoneId!).effectiveMultiplier,
+          0
+        ) + (managerSubHere ? 1.3 : 0);
       for (const dc of stall.dishConfigs) {
         if (dc.currentStock >= dc.targetStock) continue;
         const recipe = getDishRecipeMeta(dc.dishId);
@@ -2044,7 +2275,7 @@ export function tickBuildingSystem(world: GameWorld, dt: number): void {
             world,
             stall.x + stall.w * 0.5,
             stall.y - 10,
-            `现做 +${recipe.batchYield}`,
+            `${managerSubHere ? '店长代班现做' : '现做'} +${recipe.batchYield}`,
             sDef.accentColor
           );
         }
@@ -2098,25 +2329,98 @@ function pickBestStallForWalker(build: BuildSystemState): { stall: FrontStallSlo
   return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
+export function spawnEnteringGuestWalker(
+  world: GameWorld,
+  table: DiningTable,
+  party: CustomerParty
+): void {
+  const build = ensureBuildState(world);
+  const entrance = getFrontHallEntranceLayout(world.shopLevel);
+  build.guestWalkers.push({
+    id: nextBuildId('gw_in'),
+    tableId: table.id,
+    partyId: party.id,
+    x: entrance.reception.x,
+    y: entrance.reception.y - 16,
+    targetX: table.x + 12,
+    targetY: table.y + 12,
+    state: 'ENTERING_TO_TABLE',
+    carryingPlate: false,
+    hasSauce: false,
+    hasFood: false,
+    pendingParty: party,
+    waitTimer: 0,
+    walkCycle: 0,
+    facing: -Math.PI / 2,
+    isVip: party.isVip,
+    color: party.color,
+  });
+}
+
+export function spawnExitingGuestWalker(
+  world: GameWorld,
+  table: DiningTable,
+  party: CustomerParty,
+  review?: { text: string; color: string; repDelta?: number }
+): void {
+  const build = ensureBuildState(world);
+  const entrance = getFrontHallEntranceLayout(world.shopLevel);
+  build.guestWalkers.push({
+    id: nextBuildId('gw_out'),
+    tableId: table.id,
+    partyId: party.id,
+    x: table.x + 12,
+    y: table.y + 12,
+    targetX: entrance.reception.x,
+    targetY: entrance.gateY + 18,
+    state: 'EXITING_TO_RECEPTION',
+    carryingPlate: false,
+    hasSauce: false,
+    hasFood: false,
+    waitTimer: 0,
+    walkCycle: 0,
+    facing: Math.PI / 2,
+    isVip: party.isVip,
+    color: party.color,
+    reviewText: review?.text,
+    reviewColor: review?.color,
+    reviewTimer: review ? 5.6 : 0,
+    repDelta: review?.repDelta,
+  });
+}
+
 function tickGuestWalkers(world: GameWorld, build: BuildSystemState, dt: number) {
-  // Spawn walkers for dining tables that don't currently have an active walker
+  // Spawn self-serve & restroom walkers for dining tables that don't currently have an active walker
   if (world.phase === 'PLAYING' && !build.powerOutage) {
     for (const table of world.tables) {
       if (table.status !== 'DINING' || !table.customer) continue;
-      const activeForTable = build.guestWalkers.some((w) => w.tableId === table.id);
+      const activeForTable = build.guestWalkers.some(
+        (w) =>
+          w.tableId === table.id &&
+          w.state !== 'ENTERING_TO_TABLE' &&
+          w.state !== 'EXITING_TO_RECEPTION'
+      );
       if (activeForTable) continue;
-      if (Math.random() < dt * 0.42) {
-        // 20% chance customer decides to visit restroom if restroom exists!
+      if (Math.random() < dt * 0.56) {
+        // 38% chance customer decides to visit backstage restroom if restroom is built!
         const restroom = findBuiltBackstageSlot(build, 'restroom');
-        if (restroom && Math.random() < 0.2) {
+        const activeRestroomGuests = build.guestWalkers.filter(
+          (gw) =>
+            gw.state === 'TO_RESTROOM' ||
+            gw.state === 'IN_RESTROOM' ||
+            gw.state === 'RESTROOM_QUEUE'
+        ).length;
+        if (restroom && activeRestroomGuests < Math.max(3, build.restroomCapacity + 2) && Math.random() < 0.38) {
+          const rr = getBackstageSlotRoomRect(restroom);
+          const stallOffset = (activeRestroomGuests % 2 === 0 ? -24 : 24);
           build.guestWalkers.push({
             id: nextBuildId('gw'),
             tableId: table.id,
             partyId: table.customer.id,
             x: table.x + 18,
             y: table.y + 10,
-            targetX: restroom.doorX,
-            targetY: restroom.doorY + BACKSTAGE_WORLD_OFFSET_Y + 24,
+            targetX: Math.max(rr.x + 24, Math.min(rr.x + rr.w - 24, rr.doorX + stallOffset)),
+            targetY: rr.y + rr.h * 0.55 + BACKSTAGE_WORLD_OFFSET_Y,
             state: 'TO_RESTROOM',
             carryingPlate: false,
             hasSauce: false,
@@ -2131,8 +2435,7 @@ function tickGuestWalkers(world: GameWorld, build: BuildSystemState, dt: number)
         }
         // Self-serve loop ALWAYS starts at a front-hall Sterilizer to grab a plate before taking food/sauce!
         const sterilizers = build.frontFixtures.filter((f) => f.kind === 'STERILIZER');
-        const bestSter =
-          sterilizers.sort((a, b) => b.stock - a.stock)[0] ?? null;
+        const bestSter = sterilizers.sort((a, b) => b.stock - a.stock)[0] ?? null;
         if (bestSter) {
           build.guestWalkers.push({
             id: nextBuildId('gw'),
@@ -2163,17 +2466,60 @@ function tickGuestWalkers(world: GameWorld, build: BuildSystemState, dt: number)
   const remaining: DynamicGuestWalker[] = [];
 
   for (const w of build.guestWalkers) {
+    // Req 18 + Review Bubble: Departing guests walk from table -> reception -> exit door showing dining review overhead
+    if (w.state === 'EXITING_TO_RECEPTION') {
+      if (w.reviewTimer && w.reviewTimer > 0) {
+        w.reviewTimer = Math.max(0, w.reviewTimer - dt);
+      }
+      const arrivedExit = moveEntityToward(w, w.targetX, w.targetY, 102, dt);
+      if (!arrivedExit) {
+        remaining.push(w);
+      }
+      continue;
+    }
+
     const table = world.tables.find((t) => t.id === w.tableId);
+
+    // Req 18: Arriving guests walk from reception -> assigned table, then take their seat to order broth!
+    if (w.state === 'ENTERING_TO_TABLE') {
+      if (!table || table.status === 'LOCKED') continue;
+      const arrivedSeat = moveEntityToward(w, table.x + 12, table.y + 12, 128, dt);
+      if (!arrivedSeat) {
+        remaining.push(w);
+      } else {
+        if (w.pendingParty && !table.customer) {
+          table.customer = w.pendingParty;
+          table.status = 'ORDERING_BROTH';
+          table.reservedByStaffId = null;
+        }
+      }
+      continue;
+    }
+
     if (!table || table.status !== 'DINING' || !table.customer) {
-      continue; // Table finished dining
+      // If guest was mid-visit in backstage restroom when their party finished dining, walk them gracefully out!
+      if (w.state === 'TO_RESTROOM' || w.state === 'IN_RESTROOM' || w.state === 'RESTROOM_QUEUE' || w.y < 0) {
+        const entrance = getFrontHallEntranceLayout(world.shopLevel);
+        w.state = 'EXITING_TO_RECEPTION';
+        w.targetX = entrance.reception.x;
+        w.targetY = entrance.gateY + 18;
+        remaining.push(w);
+      }
+      continue;
     }
 
     if (w.state === 'IN_RESTROOM') {
       occupiedRestroom += 1;
       w.waitTimer -= dt;
-      // Delay table dineProgress while customer is in restroom!
       table.customer.dineProgress = Math.max(0, table.customer.dineProgress - dt * 0.015);
       if (w.waitTimer <= 0) {
+        world.restroomCleanliness = Math.max(10, world.restroomCleanliness - 1.4);
+        if (world.restroomCleanliness >= 65) {
+          table.customer.satisfaction = Math.min(100, table.customer.satisfaction + 4);
+        } else if (world.restroomCleanliness < 40) {
+          table.customer.satisfaction = Math.max(10, table.customer.satisfaction - 6);
+          pushBuildFloat(world, w.x, w.y - 22, '卫生间偏脏!', '#FBBF24');
+        }
         w.state = 'RETURN_TABLE';
         w.targetX = table.x + 14;
         w.targetY = table.y + 12;
@@ -2184,19 +2530,18 @@ function tickGuestWalkers(world: GameWorld, build: BuildSystemState, dt: number)
 
     if (w.state === 'RESTROOM_QUEUE') {
       queuedRestroom += 1;
-      // Queueing at restroom explicitly delays dining time!
       table.customer.dineProgress = Math.max(0, table.customer.dineProgress - dt * 0.028);
       table.customer.patience = Math.max(8, table.customer.patience - dt * 1.4);
       if (!build.waterOutage && occupiedRestroom < build.restroomCapacity) {
         occupiedRestroom += 1;
         w.state = 'IN_RESTROOM';
-        w.waitTimer = 6.5 + Math.random() * 2.5;
+        w.waitTimer = 4.2 + Math.random() * 2.2;
       }
       remaining.push(w);
       continue;
     }
 
-    const arrived = moveEntityToward(w, w.targetX, w.targetY, 108, dt);
+    const arrived = moveEntityToward(w, w.targetX, w.targetY, 112, dt);
     if (!arrived) {
       remaining.push(w);
       continue;
@@ -2212,7 +2557,7 @@ function tickGuestWalkers(world: GameWorld, build: BuildSystemState, dt: number)
       } else if (occupiedRestroom < build.restroomCapacity) {
         occupiedRestroom += 1;
         w.state = 'IN_RESTROOM';
-        w.waitTimer = 6.5 + Math.random() * 2.5;
+        w.waitTimer = 4.2 + Math.random() * 2.2;
       } else {
         queuedRestroom += 1;
         w.state = 'RESTROOM_QUEUE';
@@ -2225,7 +2570,6 @@ function tickGuestWalkers(world: GameWorld, build: BuildSystemState, dt: number)
         ster.stock -= 1;
         w.carryingPlate = true;
       } else {
-        // Without a clean plate from the sterilizer, guest cannot grab food from stalls!
         table.customer.satisfaction = Math.max(10, table.customer.satisfaction - 10);
         pushBuildFloat(world, w.x, w.y - 22, '消毒柜缺餐具·无法取餐!', '#F87171');
         w.state = 'RETURN_TABLE';
@@ -2245,11 +2589,12 @@ function tickGuestWalkers(world: GameWorld, build: BuildSystemState, dt: number)
       } else {
         const pick = pickBestStallForWalker(build);
         if (pick) {
+          const gp = getStallGuestStandPoint(pick.stall);
           w.state = 'TO_STALL';
           w.targetStallPadId = pick.stall.padId;
           w.targetDishId = pick.dishId;
-          w.targetX = pick.stall.x + pick.stall.w * 0.5;
-          w.targetY = pick.stall.y + pick.stall.h + 18;
+          w.targetX = gp.x;
+          w.targetY = gp.y;
         } else {
           w.state = 'RETURN_TABLE';
           w.targetX = table.x + 14;
@@ -2268,11 +2613,12 @@ function tickGuestWalkers(world: GameWorld, build: BuildSystemState, dt: number)
       }
       const pick = pickBestStallForWalker(build);
       if (pick) {
+        const gp = getStallGuestStandPoint(pick.stall);
         w.state = 'TO_STALL';
         w.targetStallPadId = pick.stall.padId;
         w.targetDishId = pick.dishId;
-        w.targetX = pick.stall.x + pick.stall.w * 0.5;
-        w.targetY = pick.stall.y + pick.stall.h + 18;
+        w.targetX = gp.x;
+        w.targetY = gp.y;
       } else {
         w.state = 'RETURN_TABLE';
         w.targetX = table.x + 14;
@@ -2284,9 +2630,12 @@ function tickGuestWalkers(world: GameWorld, build: BuildSystemState, dt: number)
       const dc = stall?.dishConfigs.find((d) => d.dishId === w.targetDishId);
       if (w.carryingPlate && stall && stall.zoneId && dc && dc.currentStock > 0) {
         const sDef = STALL_TYPE_DEFS[stall.zoneId];
-        // Seafood stalls require an assigned catcher staff to fish for guests!
+        const managerSubHere =
+          world.activeScene === 'DINING_HALL' &&
+          world.player.substitutingStallPadId === stall.padId;
         const hasCatcher =
           sDef.serviceMode !== 'CATCH_STAFF' ||
+          managerSubHere ||
           stall.assignedStaffIds.some((id) => {
             const st = world.staff.find((m) => m.id === id);
             return Boolean(st && !st.isResting);
@@ -2308,11 +2657,9 @@ function tickGuestWalkers(world: GameWorld, build: BuildSystemState, dt: number)
       w.targetY = table.y + 12;
       remaining.push(w);
     } else if (w.state === 'RETURN_TABLE') {
-      // Returned to table safely! Boost satisfaction if got plate + food
       if (w.hasFood && w.carryingPlate) {
         table.customer.satisfaction = Math.min(100, table.customer.satisfaction + 4);
       }
-      // Remove walker from active list
     }
   }
 
@@ -2325,6 +2672,8 @@ function tickAutomatedCarts(world: GameWorld, build: BuildSystemState, dt: numbe
   if (build.powerOutage) return;
   const washroom = findBuiltBackstageSlot(build, 'dish_washroom');
   const warehouse = findAnyWarehouseSlot(build);
+  const washRect = washroom ? getBackstageSlotRoomRect(washroom) : null;
+  const whRect = warehouse ? getBackstageSlotRoomRect(warehouse) : null;
 
   for (const cart of build.autoCarts) {
     if (cart.kind === 'BUSSING') {
@@ -2335,20 +2684,20 @@ function tickAutomatedCarts(world: GameWorld, build: BuildSystemState, dt: numbe
           cart.targetX = dirty.x + 28;
           cart.targetY = dirty.y + 16;
           if (moveEntityToward(cart, cart.targetX, cart.targetY, 138, dt)) {
-            dirty.status = 'READY';
+            dirty.status = 'NEEDS_TABLEWARE';
             dirty.dirtyTime = 0;
             cart.load += 1;
             pushBuildFloat(world, dirty.x, dirty.y - 20, `自动收餐车 (${cart.load}/${cart.maxLoad})`, '#67E8F9');
           }
-        } else if (cart.load > 0 && washroom) {
+        } else if (cart.load > 0 && washRect) {
           cart.phase = 'RETURNING';
-          cart.targetX = washroom.doorX;
-          cart.targetY = 64;
+          cart.targetX = washRect.doorX;
+          cart.targetY = washRect.y + washRect.h * 0.5 + BACKSTAGE_WORLD_OFFSET_Y;
         } else {
           cart.phase = 'IDLE';
         }
       } else if (cart.phase === 'RETURNING') {
-        if (moveEntityToward(cart, cart.targetX, cart.targetY, 148, dt)) {
+        if (moveEntityToward(cart, cart.targetX, cart.targetY, 152, dt)) {
           world.dirtyDishes += cart.load;
           pushBuildFloat(world, cart.x, cart.y - 20, `送入洗消间 +${cart.load}盘`, '#A5F3FC');
           cart.load = 0;
@@ -2362,13 +2711,13 @@ function tickAutomatedCarts(world: GameWorld, build: BuildSystemState, dt: numbe
           s.rawBuffer < 8 &&
           (build.rawMaterials[STALL_TYPE_DEFS[s.zoneId].rawMaterialId] ?? 0) > 0
       );
-      if (cart.phase === 'IDLE' && lowStall && warehouse) {
+      if (cart.phase === 'IDLE' && lowStall && whRect) {
         cart.phase = 'COLLECTING';
         cart.targetId = lowStall.padId;
-        cart.targetX = warehouse.doorX;
-        cart.targetY = 64;
+        cart.targetX = whRect.doorX;
+        cart.targetY = whRect.y + whRect.h * 0.5 + BACKSTAGE_WORLD_OFFSET_Y;
       } else if (cart.phase === 'COLLECTING') {
-        if (moveEntityToward(cart, cart.targetX, cart.targetY, 140, dt)) {
+        if (moveEntityToward(cart, cart.targetX, cart.targetY, 148, dt)) {
           const st = build.frontStalls.find((s) => s.padId === cart.targetId);
           if (st && st.zoneId) {
             const rawId = STALL_TYPE_DEFS[st.zoneId].rawMaterialId;
@@ -2376,9 +2725,10 @@ function tickAutomatedCarts(world: GameWorld, build: BuildSystemState, dt: numbe
             if (take > 0) {
               build.rawMaterials[rawId] -= take;
               cart.load = take;
+              const gp = getStallGuestStandPoint(st);
               cart.phase = 'DELIVERING';
-              cart.targetX = st.x + st.w * 0.5;
-              cart.targetY = st.y + st.h + 18;
+              cart.targetX = gp.x;
+              cart.targetY = gp.y;
             } else {
               cart.phase = 'IDLE';
             }
@@ -2387,7 +2737,7 @@ function tickAutomatedCarts(world: GameWorld, build: BuildSystemState, dt: numbe
           }
         }
       } else if (cart.phase === 'DELIVERING') {
-        if (moveEntityToward(cart, cart.targetX, cart.targetY, 140, dt)) {
+        if (moveEntityToward(cart, cart.targetX, cart.targetY, 148, dt)) {
           const st = build.frontStalls.find((s) => s.padId === cart.targetId);
           if (st && cart.load > 0) {
             st.rawBuffer += cart.load;
@@ -2401,13 +2751,13 @@ function tickAutomatedCarts(world: GameWorld, build: BuildSystemState, dt: numbe
       const lowSter = build.frontFixtures.find(
         (f) => f.kind === 'STERILIZER' && f.stock < f.maxStock - 3
       );
-      if (cart.phase === 'IDLE' && lowSter && world.cleanDishes > 0 && washroom) {
+      if (cart.phase === 'IDLE' && lowSter && world.cleanDishes > 0 && washRect) {
         cart.phase = 'COLLECTING';
         cart.targetId = lowSter.id;
-        cart.targetX = washroom.doorX;
-        cart.targetY = 64;
+        cart.targetX = washRect.doorX;
+        cart.targetY = washRect.y + washRect.h * 0.5 + BACKSTAGE_WORLD_OFFSET_Y;
       } else if (cart.phase === 'COLLECTING') {
-        if (moveEntityToward(cart, cart.targetX, cart.targetY, 140, dt)) {
+        if (moveEntityToward(cart, cart.targetX, cart.targetY, 148, dt)) {
           const take = Math.min(cart.maxLoad, world.cleanDishes);
           if (take > 0) {
             world.cleanDishes -= take;
@@ -2421,7 +2771,7 @@ function tickAutomatedCarts(world: GameWorld, build: BuildSystemState, dt: numbe
           }
         }
       } else if (cart.phase === 'DELIVERING') {
-        if (moveEntityToward(cart, cart.targetX, cart.targetY, 140, dt)) {
+        if (moveEntityToward(cart, cart.targetX, cart.targetY, 148, dt)) {
           const ster = build.frontFixtures.find((f) => f.id === cart.targetId);
           if (ster && cart.load > 0) {
             ster.stock = Math.min(ster.maxStock, ster.stock + cart.load);

@@ -133,6 +133,7 @@ export interface TycoonModifiers {
 export function evaluateTycoonModifiers(world: GameWorld): TycoonModifiers {
   const w = getWeatherDef(world.weather);
   const h = getHolidayDef(world.holiday);
+  const fest = world.activeFestivalEffect;
   const decor = getDecorThemeDef(world.activeDecorThemeId);
   const mkt = world.activeMarketing;
   const rival = world.activeRivalEvent;
@@ -140,14 +141,22 @@ export function evaluateTycoonModifiers(world: GameWorld): TycoonModifiers {
   const customerRateMult =
     w.customerRateMult *
     h.customerRateMult *
+    (fest ? fest.customerRateMult : 1) *
     (mkt ? mkt.customerRateMult : 1) *
     (rival ? rival.customerRateMult : 1);
 
-  const costMultiplier = w.costMultiplier * h.costMultiplier;
-  const vipBonus = h.vipBonus + decor.vipBonus + (mkt ? mkt.vipBonus : 0);
-  const tipBonus = w.tipBonus + h.tipBonus + decor.tipBonus;
-  const patienceMult = Math.max(0.55, w.patienceMult * (1 - decor.patienceReduction));
-  const ticketDelta = decor.ticketBonus + (mkt ? mkt.ticketDelta : 0);
+  const costMultiplier =
+    w.costMultiplier * h.costMultiplier * (fest ? fest.costMultiplier : 1);
+  const vipBonus =
+    h.vipBonus + (fest ? fest.vipBonus : 0) + decor.vipBonus + (mkt ? mkt.vipBonus : 0);
+  const tipBonus =
+    w.tipBonus + h.tipBonus + (fest ? fest.tipBonus : 0) + decor.tipBonus;
+  const patienceMult = Math.max(
+    0.5,
+    w.patienceMult * (fest ? fest.patienceMult : 1) * (1 - decor.patienceReduction)
+  );
+  const ticketDelta =
+    decor.ticketBonus + (fest ? fest.ticketDelta : 0) + (mkt ? mkt.ticketDelta : 0);
 
   return {
     customerRateMult,
@@ -196,7 +205,8 @@ export function advanceDailyTycoonEvents(world: GameWorld): string[] {
     reports.push(`【今日天气 · ${wDef.name}】${wDef.description}`);
   }
 
-  // 2) Check Calendar Holiday
+  // 2) Check Calendar Holiday & reset prior day's chosen festival buff
+  world.activeFestivalEffect = null;
   world.holiday = getHolidayForCalendar(world.season, world.dayInSeason);
   if (world.holiday !== 'NONE') {
     const hDef = getHolidayDef(world.holiday);

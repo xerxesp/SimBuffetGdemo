@@ -46,10 +46,26 @@ export interface SeasonalVisualState {
 
 export type HolidayId =
   | 'NONE'
+  | 'SPRING_FESTIVAL'
+  | 'GOLDEN_WEEK'
+  | 'DRAGON_BOAT'
   | 'FISHING_OPEN'
   | 'MID_AUTUMN'
-  | 'GOLDEN_WEEK'
+  | 'NATIONAL_DAY'
+  | 'WINTER_SOLSTICE'
   | 'NEW_YEAR_EVE';
+
+export interface ActiveFestivalEffect {
+  holidayId: HolidayId;
+  title: string;
+  effectSummary: string;
+  customerRateMult: number;
+  costMultiplier: number;
+  vipBonus: number;
+  tipBonus: number;
+  ticketDelta: number;
+  patienceMult: number;
+}
 
 export type DecorThemeId =
   | 'harbor_warm'
@@ -176,6 +192,17 @@ export type StaffRole =
   | 'TECHNICIAN'      // 设备与设施维保员（设备间与卫生间）
   | 'INVENTORY_CLERK'; // 库存采购员（冷链库房与每日闭店采购）
 
+export type StaffCategory = 'WAITER' | 'CHEF' | 'OTHER';
+
+export type StaffSkillTrait =
+  | 'STOCKER'      // 摆菜切配
+  | 'RUNNER'       // 上锅传菜
+  | 'SETTER'       // 摆台服务
+  | 'BUSSER'       // 收桌保洁
+  | 'HOT_CHEF'     // 热厨
+  | 'LIVE_SEAFOOD' // 活鲜水产
+  | 'SASHIMI';     // 刺身日料
+
 export type StaffTier = 1 | 2 | 3 | 4;
 
 export type BuffetZoneId =
@@ -234,6 +261,9 @@ export interface BackstageRoomSlot {
   doorY: number;
   roomKind: BackstageRoomKind | null;
   level: 1 | 2 | 3;
+  bayId?: string;
+  bayUnitStart?: number;
+  bayUnitSpan?: number;
 }
 
 export interface StallDishConfig {
@@ -277,6 +307,8 @@ export interface DynamicGuestWalker {
   targetX: number;
   targetY: number;
   state:
+    | 'ENTERING_TO_TABLE'
+    | 'EXITING_TO_RECEPTION'
     | 'TO_STERILIZER'
     | 'TO_SAUCE'
     | 'TO_STALL'
@@ -290,11 +322,16 @@ export interface DynamicGuestWalker {
   targetFixtureId?: string;
   targetStallPadId?: string;
   targetDishId?: string;
+  pendingParty?: CustomerParty;
   waitTimer: number;
   walkCycle: number;
   facing: number;
   isVip: boolean;
   color: string;
+  reviewText?: string;
+  reviewColor?: string;
+  reviewTimer?: number;
+  repDelta?: number;
 }
 
 export interface LogisticsCartEntity {
@@ -382,6 +419,7 @@ export interface ManagerCharacterDef {
   backstory: string;
   startingCash: number;
   startingReputation: number;
+  startingTraits?: StaffSkillTrait[];
   perkSummary: string;
   bonuses: {
     ingredientDiscount: number;
@@ -510,6 +548,9 @@ export interface StoryChoiceOption {
   philosophyDelta?: Partial<Record<StoryPhilosophy, number>>;
   cashDelta?: number;
   reputationDelta?: number;
+  moraleDelta?: number;
+  rawMaterialBonus?: number;
+  festivalEffect?: ActiveFestivalEffect;
   affectionDelta?: { staffId: SpecialStaffId; amount: number };
   staffPath?: { staffId: SpecialStaffId; path: 'AMBITION' | 'DEVOTION' | 'INDEPENDENT' };
   storyFlag?: { key: string; value: string };
@@ -542,7 +583,8 @@ export interface StoryModalEvent {
     | 'FINALE'
     | 'STAFF_CHAT'
     | 'INSPECTION'
-    | 'INCIDENT';
+    | 'INCIDENT'
+    | 'FESTIVAL';
   badge: string;
   speakerName: string;
   speakerTitle: string;
@@ -837,6 +879,10 @@ export interface TaskStep {
     | 'DELIVER_CLEAN_TO_STERILIZER'
     | 'REFILL_STERILIZER'
     | 'REFILL_SEASONING_FIXTURE'
+    | 'CLEAR_DINING_PLATES'
+    | 'INSPECT_EQUIPMENT'
+    | 'CLEAN_RESTROOM'
+    | 'SUBSTITUTE_STALL'
     | 'ENTER_BACKSTAGE'
     | 'REST_BREAK';
   targetX: number;
@@ -867,6 +913,8 @@ export interface PlayerState {
   manualMoveTimer?: number;
   ghostModeTimer?: number;
   stationStuckTime?: number;
+  traits?: StaffSkillTrait[];
+  substitutingStallPadId?: string | null;
 }
 
 export interface StaffCandidate {
@@ -886,6 +934,8 @@ export interface StaffCandidate {
   specialStaffId?: SpecialStaffId;
   isPartTime?: boolean;
   remainingDays?: number;
+  staffCategory?: StaffCategory;
+  skillTraits?: StaffSkillTrait[];
 }
 
 export interface HiredStaff extends StaffCandidate {
@@ -908,7 +958,8 @@ export interface HiredStaff extends StaffCandidate {
   isResting?: boolean;
   restTimer?: number;
   restSeatIndex?: number;
-  restRoomId?: 'restroom' | 'dormitory';
+  restRoomId?: 'restroom' | 'dormitory' | 'table';
+  restTableId?: number | null;
   gender?: 'M' | 'F';
   assignedStallPadId?: string | null;
 }
@@ -1082,6 +1133,8 @@ export interface GameWorld {
   // Dynamic Environment, Marketing, Finance, Decor, Analytics & Onboarding
   weather: WeatherId;
   holiday: HolidayId;
+  activeFestivalEffect?: ActiveFestivalEffect | null;
+  festivalEventShownDay?: number;
   seasonalVisual?: SeasonalVisualState;
   activeRivalEvent: ActiveRivalEvent | null;
   activeMarketing: ActiveMarketingCampaign | null;
@@ -1099,4 +1152,5 @@ export interface GameWorld {
 
   // Unified Building, Utilities, Logistics, Raw Materials & Dynamic Front-Hall State
   build?: BuildSystemState;
+  hasSeenOpeningPrologue?: boolean;
 }

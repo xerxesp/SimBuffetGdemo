@@ -414,7 +414,9 @@ export function StoreConfigModal({
                             type="button"
                             disabled={!canBuild}
                             onClick={() =>
-                              runAndRefresh(() => buildFrontStall(world, pad.padId, chosenType))
+                              runAndRefresh(() =>
+                                buildFrontStall(world, chosenType, pad.x + pad.w * 0.5, pad.y + pad.h * 0.5)
+                              )
                             }
                             className={`w-full py-1.5 rounded-lg text-xs font-bold ${
                               canBuild ? 'game-btn-gold cursor-pointer' : 'game-btn-disabled'

@@ -13,17 +13,22 @@ import {
   generateCandidatePool,
   getAdaptiveTablePositions,
   getBuffetZoneDef,
+  getDefaultTraitsForRole,
   getFrontHallBounds,
   getFrontHallEntranceLayout,
   getPadStandPoint,
+  getRequiredTraitForStall,
   getSeasonDef,
   getShopConfig,
+  getStaffCategory,
   isAvailableInSeason,
   FRONT_HALL_ZONE_PADS,
   SEAFOOD_CATALOG,
   SEASON_ORDER,
   SHOP_LEVEL_CONFIG,
   STAFF_ROLE_META,
+  STAFF_SKILL_TRAIT_META,
+  staffHasTrait,
   STARTER_PURCHASED_PAD_IDS,
   STATIONS,
   TABLE_EXPANSION_TIERS,
@@ -41,6 +46,7 @@ import {
 } from '../data/storyConfig';
 import {
   AlertLogEntry,
+  BackstageRoomKind,
   BuffetSlot,
   BuffetZoneId,
   CharacterId,
@@ -57,13 +63,13 @@ import {
   SpecialCustomerId,
   StaffCandidate,
   StaffRole,
+  StaffSkillTrait,
   StaffTier,
   TaskStep,
   WeatherId,
 } from '../types/game';
 import { sound } from '../utils/sound';
 import {
-  DINING_HALL_BACKSTAGE_DOOR,
   findNearestFrontBackArchway,
   FRONT_BACK_ARCHWAYS,
   TECH_TREE_NODES,
@@ -72,7 +78,6 @@ import {
   applyCompletedRegimePurchase,
   applyCompletedTechNode,
   createInitialPolicySlots,
-  enterBackstageScene,
   evaluatePolicyBonuses,
   handleBackstageCanvasClick,
   syncActiveMenuFromPolicySlots,
@@ -102,18 +107,112 @@ import {
   saveGameToSlot,
   syncWorldToEncyclopedia,
 } from './tycoonSystems';
+import { getFestivalStoryEvent } from '../data/tycoonSystemsConfig';
 import { awardPlayerXpFromCash } from './playerProgression';
 import { pickServiceIncident } from '../data/serviceIncidentsConfig';
 import {
   canOpenShopWithBuildings,
   createEmptyBuildState,
   ensureBuildState,
+  getStallChefStandPoint,
   recomputeBuildMetrics,
   settleEndOfWeekBuildings,
+  spawnEnteringGuestWalker,
+  spawnExitingGuestWalker,
   syncBuffetSlotsFromStalls,
   tickBuildingSystem,
 } from './buildingSystem';
-import { getBrothPrepSeconds, getDishRecipeMeta, STALL_TYPE_DEFS } from '../data/buildingConfig';
+import {
+  getBackstageSlotRoomRect,
+  getBrothPrepSeconds,
+  getDishRecipeMeta,
+  STALL_TYPE_DEFS,
+} from '../data/buildingConfig';
+
+const BACKSTAGE_WORLD_OFFSET_Y = -662;
+
+export function getBackstageRoomWorldPoint(
+  world: GameWorld,
+  kinds: BackstageRoomKind[],
+  fallbackX = 680,
+  fallbackY = -120
+): { x: number; y: number; doorX: number; built: boolean } {
+  const build = ensureBuildState(world);
+  const slot = build.backstageSlots.find(
+    (s) => s.minShopLevel <= world.shopLevel && s.roomKind !== null && kinds.includes(s.roomKind)
+  );
+  if (slot && slot.roomKind) {
+    const r = getBackstageSlotRoomRect(slot);
+    return {
+      x: r.x + r.w * 0.5,
+      y: r.y + r.h * 0.55 + BACKSTAGE_WORLD_OFFSET_Y,
+      doorX: r.doorX,
+      built: true,
+    };
+  }
+  return { x: fallbackX, y: fallbackY, doorX: fallbackX, built: false };
+}
+
+function buildCrossSceneSteps(
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+  finalStep: TaskStep,
+  destDoorX?: number
+): TaskStep[] {
+  const corridorY = -342;
+  // Front Hall -> Backstage Room
+  if (fromY >= 0 && toY < 0) {
+    const doorX = destDoorX ?? toX;
+    const arch = findNearestFrontBackArchway((fromX + doorX) * 0.5);
+    const steps: TaskStep[] = [
+      { type: 'WALK_TO', targetX: arch.x, targetY: 22 },
+      { type: 'WALK_TO', targetX: arch.x, targetY: corridorY },
+    ];
+    if (Math.abs(doorX - arch.x) > 16) {
+      steps.push({ type: 'WALK_TO', targetX: doorX, targetY: corridorY });
+    }
+    steps.push(finalStep);
+    return steps;
+  }
+  // Backstage Room -> Front Hall
+  if (fromY < 0 && toY >= 0) {
+    const arch = findNearestFrontBackArchway((fromX + toX) * 0.5);
+    const steps: TaskStep[] = [];
+    if (Math.abs(fromY - corridorY) > 22) {
+      steps.push({ type: 'WALK_TO', targetX: fromX, targetY: corridorY });
+    }
+    if (Math.abs(fromX - arch.x) > 16) {
+      steps.push({ type: 'WALK_TO', targetX: arch.x, targetY: corridorY });
+    }
+    steps.push({ type: 'WALK_TO', targetX: arch.x, targetY: 22 });
+    steps.push(finalStep);
+    return steps;
+  }
+  // Backstage Room A -> Backstage Room B (route cleanly via central corridor to avoid clipping partition walls)
+  if (fromY < 0 && toY < 0 && Math.abs(fromX - toX) > 36) {
+    const doorX = destDoorX ?? toX;
+    const steps: TaskStep[] = [];
+    if (Math.abs(fromY - corridorY) > 22) {
+      steps.push({ type: 'WALK_TO', targetX: fromX, targetY: corridorY });
+    }
+    if (Math.abs(fromX - doorX) > 16) {
+      steps.push({ type: 'WALK_TO', targetX: doorX, targetY: corridorY });
+    }
+    steps.push(finalStep);
+    return steps;
+  }
+  return [finalStep];
+}
+
+function isTableReservedForEnteringGuest(world: GameWorld, tableId: number): boolean {
+  const build = world.build;
+  if (!build) return false;
+  return build.guestWalkers.some(
+    (w) => w.state === 'ENTERING_TO_TABLE' && w.tableId === tableId
+  );
+}
 
 let uidCounter = 1;
 function nextUid(prefix: string): string {
@@ -219,6 +318,8 @@ function addSpecialStaffToWorld(world: GameWorld, tpl: StaffCandidate) {
 
   const hired: HiredStaff = {
     ...tpl,
+    staffCategory: tpl.staffCategory ?? getStaffCategory(tpl.role),
+    skillTraits: tpl.skillTraits ? [...tpl.skillTraits] : getDefaultTraitsForRole(tpl.role, tpl.tier),
     id: nextUid('special_staff'),
     x: meta.homeX + offset,
     y: meta.homeY,
@@ -581,7 +682,7 @@ export function createInitialWorld(
     pendingStoryModal: null,
     specialVisitCooldown: 15,
 
-    cash: Math.max(charDef.startingCash, 2800),
+    cash: Math.max(charDef.startingCash, 4500),
     reputation: charDef.startingReputation,
     hygiene: 96,
     playerLevel: 1,
@@ -613,7 +714,7 @@ export function createInitialWorld(
 
     activeScene: 'DINING_HALL',
     backstagePlayer: {
-      x: 108,
+      x: 680,
       y: 320,
       targetX: null,
       targetY: null,
@@ -653,16 +754,18 @@ export function createInitialWorld(
     buffetSlots: [],
     queue: [],
     player: {
-      x: 420,
-      y: 274,
+      x: 680,
+      y: 440,
       speed: Math.round(235 * charDef.bonuses.playerMoveSpeedMult),
       carrying: 'NONE',
       carryAmount: 0,
       carryBrothId: null,
       taskQueue: [],
-      activeTaskLabel: '第1周筹备：场馆为空，请按指引建造后场房间与前场档口/餐桌',
+      activeTaskLabel: '第1周筹备：请使用左下角「建筑建造」建设后场与前场设施',
       facing: 0,
       walkCycle: 0,
+      traits: [...(charDef.startingTraits ?? ['STOCKER', 'RUNNER', 'LIVE_SEAFOOD'])],
+      substitutingStallPadId: null,
     },
     staff: initialStaff,
     candidates: generateCandidatePool(1, unlockedZones),
@@ -715,6 +818,7 @@ export function createInitialWorld(
     incidentsTriggeredToday: 0,
     recentIncidentIds: [],
     build: createEmptyBuildState(),
+    hasSeenOpeningPrologue: false,
   };
 
   syncActiveMenuFromPolicySlots(world, false);
@@ -1174,8 +1278,11 @@ function completeTaskStep(
 
     case 'ENTER_BACKSTAGE': {
       world.activeScene = 'BACKSTAGE';
-      world.backstagePlayer.x = step.targetX;
-      world.backstagePlayer.y = 634;
+      world.backstagePlayer.x = world.player.x;
+      world.backstagePlayer.y = Math.max(
+        642,
+        Math.min(654, Math.round(world.player.y - BACKSTAGE_WORLD_OFFSET_Y))
+      );
       world.backstagePlayer.targetX = null;
       world.backstagePlayer.targetY = null;
       world.backstagePlayer.pendingInteractScene = null;
@@ -1198,10 +1305,17 @@ function completeTaskStep(
       if (world.queue.length === 0) return true;
       let targetTable =
         typeof step.targetId === 'number'
-          ? world.tables.find((t) => t.id === step.targetId && t.status === 'READY')
+          ? world.tables.find(
+              (t) =>
+                t.id === step.targetId &&
+                t.status === 'READY' &&
+                !isTableReservedForEnteringGuest(world, t.id)
+            )
           : undefined;
       if (!targetTable) {
-        targetTable = world.tables.find((t) => t.status === 'READY');
+        targetTable = world.tables.find(
+          (t) => t.status === 'READY' && !isTableReservedForEnteringGuest(world, t.id)
+        );
       }
       if (!targetTable) {
         if (actor.isPlayer) {
@@ -1222,9 +1336,8 @@ function completeTaskStep(
         staff.tasksCompleted += 1;
       }
 
-      targetTable.status = 'ORDERING_BROTH';
-      targetTable.customer = party;
-      targetTable.reservedByStaffId = null;
+      targetTable.reservedByStaffId = 'ENTERING_GUEST';
+      spawnEnteringGuestWalker(world, targetTable, party);
 
       sound.playBell();
       spawnParticles(world, targetTable.x, targetTable.y, 'SPARKLE', 5);
@@ -1233,7 +1346,7 @@ function completeTaskStep(
         world,
         entrance.reception.x,
         entrance.reception.y - 26,
-        party.displayName ? `贵客${party.displayName}入座，请记录锅底！` : party.isVip ? '贵宾入座，请点锅底！' : '欢迎光临，请点锅底！',
+        party.displayName ? `迎宾引客：${party.displayName}前往${targetTable.id + 1}号桌` : party.isVip ? `贵宾前往${targetTable.id + 1}号桌` : `欢迎光临，请入座${targetTable.id + 1}号桌`,
         '#E5A93B'
       );
       return true;
@@ -1625,6 +1738,71 @@ function completeTaskStep(
       return true;
     }
 
+    case 'CLEAR_DINING_PLATES': {
+      const table =
+        typeof step.targetId === 'number'
+          ? world.tables.find((t) => t.id === step.targetId && t.status === 'DINING' && t.customer)
+          : world.tables.find((t) => t.status === 'DINING' && t.customer);
+      if (!table || !table.customer) return true;
+      const build = ensureBuildState(world);
+      const maxDirtyCarry = build.logistics.bussingCartLevel >= 1 ? 4 : 2;
+      actor.carrying = 'DIRTY_DISHES';
+      actor.carryAmount = Math.min(maxDirtyCarry, actor.carryAmount + 1);
+      table.reservedByStaffId = null;
+      table.customer.satisfaction = Math.min(100, table.customer.satisfaction + 4);
+      world.hygiene = Math.min(100, world.hygiene + 1.5);
+      if (staff) staff.tasksCompleted += 1;
+      sound.playClink();
+      spawnParticles(world, table.x, table.y - 6, 'SPARKLE', 4);
+      addFloatingText(world, table.x, table.y - 26, '巡台收空盘 (+满意)', '#7DD3FC', 11);
+      return true;
+    }
+
+    case 'INSPECT_EQUIPMENT': {
+      const gain = staff ? 14 + staff.tier * 4 : 18;
+      world.equipmentHealth = Math.min(100, world.equipmentHealth + gain);
+      world.oxygenLevel = Math.min(100, world.oxygenLevel + 12);
+      if (staff) staff.tasksCompleted += 1;
+      sound.playClick();
+      spawnParticles(world, actor.x, actor.y - 10, 'SPARKLE', 6);
+      addFloatingText(world, actor.x, actor.y - 24, '设备间水电机组巡检完成', '#7DD3FC', 12);
+      return true;
+    }
+
+    case 'CLEAN_RESTROOM': {
+      const gain = staff ? 18 + staff.tier * 5 : 22;
+      world.restroomCleanliness = Math.min(100, world.restroomCleanliness + gain);
+      world.hygiene = Math.min(100, world.hygiene + 2.2);
+      if (staff) staff.tasksCompleted += 1;
+      sound.playSplash();
+      spawnParticles(world, actor.x, actor.y - 10, 'SPLASH', 6);
+      addFloatingText(world, actor.x, actor.y - 24, '卫生间保洁维护完成', '#6EE7B7', 12);
+      return true;
+    }
+
+    case 'SUBSTITUTE_STALL': {
+      const padId = typeof step.targetId === 'string' ? step.targetId : null;
+      if (actor.isPlayer && padId) {
+        const build = ensureBuildState(world);
+        const stall = build.frontStalls.find((st) => st.padId === padId && st.zoneId !== null);
+        if (stall && stall.zoneId) {
+          world.player.substitutingStallPadId = padId;
+          world.player.activeTaskLabel = `档口代班中 · ${STALL_TYPE_DEFS[stall.zoneId].shortName}`;
+          sound.playClick();
+          spawnParticles(world, actor.x, actor.y - 10, 'SPARKLE', 6);
+          addFloatingText(
+            world,
+            stall.x + stall.w * 0.5,
+            stall.y - 16,
+            `店长代班：${STALL_TYPE_DEFS[stall.zoneId].shortName}`,
+            '#FDE047',
+            13
+          );
+        }
+      }
+      return true;
+    }
+
     case 'DROP_DIRTY': {
       if (actor.carrying === 'DIRTY_DISHES') {
         const build = ensureBuildState(world);
@@ -1946,7 +2124,7 @@ export function pushOutsideColliders(
 ): { x: number; y: number } {
   const bounds = getFrontHallBounds(world.shopLevel);
   let cx = Math.max(FRONT_HALL_MIN_X, Math.min(bounds.width - 24, x));
-  let cy = Math.max(114, Math.min(bounds.height - 24, y));
+  let cy = Math.max(26, Math.min(bounds.height - 24, y));
   const colliders = getFrontHallColliders(world);
 
   for (let pass = 0; pass < 3; pass++) {
@@ -1966,7 +2144,7 @@ export function pushOutsideColliders(
       }
     }
     cx = Math.max(FRONT_HALL_MIN_X, Math.min(bounds.width - 24, cx));
-    cy = Math.max(114, Math.min(bounds.height - 24, cy));
+    cy = Math.max(26, Math.min(bounds.height - 24, cy));
     if (!moved) break;
   }
   return { x: cx, y: cy };
@@ -2074,7 +2252,7 @@ function findNearestWalkableIn3x3(
   const bounds = getFrontHallBounds(world.shopLevel);
   const minX = FRONT_HALL_MIN_X;
   const maxX = bounds.width - 24;
-  const minY = allowArchwayNorth ? -8 : 114;
+  const minY = allowArchwayNorth ? -8 : 26;
   const maxY = bounds.height - 24;
 
   const clampedCx = Math.max(minX, Math.min(maxX, centerX));
@@ -2134,7 +2312,7 @@ function resolveFrontHallStep(
   ignoreColliders = false
 ): { x: number; y: number; blocked: boolean; penetrating: boolean } {
   const bounds = getFrontHallBounds(world.shopLevel);
-  const minY = allowArchwayNorth ? -8 : 114;
+  const minY = allowArchwayNorth ? -14 : 26;
   const tx = Math.max(FRONT_HALL_MIN_X, Math.min(bounds.width - 24, wantX));
   const ty = Math.max(minY, Math.min(bounds.height - 24, wantY));
   const stepDist = Math.hypot(tx - curX, ty - curY);
@@ -2256,7 +2434,7 @@ function findFrontHallPath(
   const bounds = getFrontHallBounds(world.shopLevel);
   const minX = FRONT_HALL_MIN_X;
   const maxX = bounds.width - 24;
-  const minY = 114;
+  const minY = 26;
   const maxY = bounds.height - 24;
   const colliders = getFrontHallColliders(world);
 
@@ -2618,7 +2796,7 @@ function advanceActorTasks(
   const arriveDist = actor.isPlayer && isInteractiveTask ? 16 : 6;
   step.repathCooldown = Math.max(0, (step.repathCooldown ?? 0) - dt);
 
-  if (actor.isPlayer && step.type !== 'ENTER_BACKSTAGE') {
+  if (actor.isPlayer && step.type !== 'ENTER_BACKSTAGE' && actor.y >= 6 && step.targetY >= 6) {
     const distToGoal = Math.hypot(step.targetX - actor.x, step.targetY - actor.y);
     if (distToGoal > arriveDist) {
       if (!step.waypoints || step.waypoints.length === 0) {
@@ -2881,74 +3059,352 @@ function advanceActorTasks(
   }
 }
 
-function updateStaffRestingBehavior(world: GameWorld, dt: number) {
-  const usedSeats = new Set<number>();
-  for (const s of world.staff) {
-    if (s.isResting && typeof s.restSeatIndex === 'number') {
-      usedSeats.add(s.restSeatIndex);
+function getRestroomVisitTarget(
+  world: GameWorld,
+  seatIdx: number
+): { x: number; y: number } | null {
+  const build = ensureBuildState(world);
+  const restroomSlot = build.backstageSlots.find(
+    (sl) => sl.minShopLevel <= world.shopLevel && sl.roomKind === 'restroom'
+  );
+  if (!restroomSlot) return null;
+  const r = getBackstageSlotRoomRect(restroomSlot);
+  const col = seatIdx % 2;
+  const row = Math.floor(seatIdx / 2) % 2;
+  return {
+    x: r.x + 36 + col * 58,
+    y: r.y + 44 + row * 48 + BACKSTAGE_WORLD_OFFSET_Y,
+  };
+}
+
+function getDormitoryRestTarget(
+  world: GameWorld,
+  seatIdx: number
+): { x: number; y: number } | null {
+  const build = ensureBuildState(world);
+  const dormSlot = build.backstageSlots.find(
+    (sl) => sl.minShopLevel <= world.shopLevel && sl.roomKind === 'dormitory'
+  );
+  if (!dormSlot) return null;
+  const r = getBackstageSlotRoomRect(dormSlot);
+  const cols = Math.max(2, Math.floor((r.w - 36) / 48));
+  const col = seatIdx % cols;
+  const row = Math.floor(seatIdx / cols) % 3;
+  return {
+    x: r.x + 28 + col * 48,
+    y: r.y + 38 + row * 44 + BACKSTAGE_WORLD_OFFSET_Y,
+  };
+}
+
+function getTableRestTarget(
+  table: DiningTable,
+  seatIdx: number
+): { x: number; y: number } {
+  const side = seatIdx % 2 === 0 ? -34 : 34;
+  return { x: table.x + side, y: table.y + 6 };
+}
+
+function stepStaffTowardPoint(
+  s: HiredStaff,
+  targetX: number,
+  targetY: number,
+  speed: number,
+  dt: number
+): boolean {
+  // Smoothly cross archway if moving between front hall (y >= 0) and backstage (y < 0)
+  let nextX = targetX;
+  let nextY = targetY;
+  if ((s.y >= 0 && targetY < 0) || (s.y < 0 && targetY >= 0)) {
+    const arch = findNearestFrontBackArchway((s.x + targetX) * 0.5);
+    if (Math.abs(s.x - arch.x) > 22) {
+      nextX = arch.x;
+      nextY = s.y >= 0 ? 22 : -342;
+    } else if (s.y >= 0 && s.y > 26) {
+      nextX = arch.x;
+      nextY = 22;
+    } else if (s.y < 0 && s.y < -350) {
+      nextX = arch.x;
+      nextY = -342;
     }
   }
+  const dx = nextX - s.x;
+  const dy = nextY - s.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist <= 6) {
+    s.x = nextX;
+    s.y = nextY;
+    return Math.hypot(targetX - s.x, targetY - s.y) <= 14;
+  }
+  const step = Math.min(dist, speed * dt);
+  s.x += (dx / dist) * step;
+  s.y += (dy / dist) * step;
+  s.facing = Math.atan2(dy, dx);
+  s.walkCycle += dt * 9;
+  return false;
+}
 
-  const maxResting = Math.min(4, Math.max(1, Math.floor((world.staff.length + 1) / 2)));
-  let restingCount = usedSeats.size;
-  const isBreakFriendlyPhase = world.phase === 'PREP' || world.phase === 'CLOSING';
+function updateStaffRestingBehavior(world: GameWorld, dt: number) {
+  const build = ensureBuildState(world);
+  const dormBuilt = build.backstageSlots.some(
+    (sl) => sl.minShopLevel <= world.shopLevel && sl.roomKind === 'dormitory'
+  );
+  const restroomBuilt =
+    !build.waterOutage &&
+    build.backstageSlots.some(
+      (sl) => sl.minShopLevel <= world.shopLevel && sl.roomKind === 'restroom'
+    );
+  const usedDormSeats = new Set<number>();
+  const usedTableIds = new Set<number>();
+  const usedRestroomSeats = new Set<number>();
 
   for (const s of world.staff) {
     if (s.isResting) {
+      if (s.restRoomId === 'dormitory' && typeof s.restSeatIndex === 'number') {
+        usedDormSeats.add(s.restSeatIndex);
+      } else if (s.restRoomId === 'restroom' && typeof s.restSeatIndex === 'number') {
+        usedRestroomSeats.add(s.restSeatIndex);
+      } else if (s.restRoomId === 'table' && typeof s.restTableId === 'number') {
+        usedTableIds.add(s.restTableId);
+      }
+    }
+  }
+
+  const maxDormSeats = Math.max(4, build.dormitoryBeds);
+  const maxRestroomStaff = Math.max(2, Math.min(4, build.restroomCapacity || 2));
+  const maxResting = Math.min(
+    Math.max(4, maxDormSeats),
+    Math.max(1, Math.floor((world.staff.length + 1) / 2))
+  );
+  let restingCount = usedDormSeats.size + usedTableIds.size;
+  const isBreakFriendlyPhase = world.phase === 'PREP' || world.phase === 'CLOSING';
+  const isClosing = world.phase === 'CLOSING';
+
+  for (const s of world.staff) {
+    const isOffDutyChef = isClosing && getStaffCategory(s.role) === 'CHEF';
+
+    // During CLOSING, all chefs clock off immediately and head to dormitory or an empty dining table
+    if (isOffDutyChef && !s.isResting) {
+      s.taskQueue = [];
+      if (s.carrying === 'RAW_MATERIAL' || s.carrying === 'COOKED_PLATTER' || s.carrying === 'SEAFOOD_TRAY') {
+        s.carrying = 'NONE';
+        s.carryAmount = 0;
+      }
+      if (dormBuilt) {
+        let seatIdx = 0;
+        while (usedDormSeats.has(seatIdx)) seatIdx++;
+        usedDormSeats.add(seatIdx);
+        s.isResting = true;
+        s.restTimer = 0;
+        s.restSeatIndex = seatIdx;
+        s.restRoomId = 'dormitory';
+        s.restTableId = null;
+        s.activeTaskLabel = '厨师已下班 · 回宿舍休息';
+      } else {
+        const emptyTable = world.tables.find(
+          (t) =>
+            (t.status === 'READY' || t.status === 'NEEDS_TABLEWARE') &&
+            !t.customer &&
+            !isTableReservedForEnteringGuest(world, t.id) &&
+            !usedTableIds.has(t.id)
+        );
+        if (emptyTable) {
+          usedTableIds.add(emptyTable.id);
+          s.isResting = true;
+          s.restTimer = 0;
+          s.restSeatIndex = emptyTable.id;
+          s.restRoomId = 'table';
+          s.restTableId = emptyTable.id;
+          s.activeTaskLabel = '厨师已下班 · 餐桌歇息';
+        }
+      }
+    }
+
+    if (s.isResting) {
+      // Dedicated quick backstage restroom trip for staff
+      if (s.restRoomId === 'restroom') {
+        const rrPt = restroomBuilt ? getRestroomVisitTarget(world, s.restSeatIndex ?? 0) : null;
+        if (!rrPt) {
+          if (typeof s.restSeatIndex === 'number') usedRestroomSeats.delete(s.restSeatIndex);
+          s.isResting = false;
+          s.restTimer = 0;
+          s.restSeatIndex = undefined;
+          s.restRoomId = undefined;
+          s.restTableId = null;
+          continue;
+        }
+        const arrivedRr = stepStaffTowardPoint(s, rrPt.x, rrPt.y, s.moveSpeed * 1.05, dt);
+        if (!arrivedRr) {
+          s.activeTaskLabel = '前往卫生间';
+          continue;
+        }
+        s.restTimer = (s.restTimer ?? 0) + dt;
+        s.activeTaskLabel = '使用卫生间中';
+        s.morale = Math.min(100, s.morale + 3.5 * dt);
+        s.fatigue = Math.max(0, s.fatigue - 5.5 * dt);
+        if ((s.restTimer ?? 0) >= 3.8) {
+          if (typeof s.restSeatIndex === 'number') usedRestroomSeats.delete(s.restSeatIndex);
+          world.restroomCleanliness = Math.max(10, world.restroomCleanliness - 1.0);
+          s.isResting = false;
+          s.restTimer = 0;
+          s.restSeatIndex = undefined;
+          s.restRoomId = undefined;
+          s.restTableId = null;
+          s.activeTaskLabel = '如厕完毕 · 返回岗位';
+        }
+        continue;
+      }
+
+      let targetPt: { x: number; y: number } | null = null;
+      if (s.restRoomId === 'dormitory' && dormBuilt) {
+        targetPt = getDormitoryRestTarget(world, s.restSeatIndex ?? 0);
+      } else if (s.restRoomId === 'table' && typeof s.restTableId === 'number') {
+        const tbl = world.tables.find((t) => t.id === s.restTableId);
+        const tableFree =
+          tbl &&
+          (tbl.status === 'READY' || tbl.status === 'NEEDS_TABLEWARE') &&
+          !tbl.customer &&
+          !isTableReservedForEnteringGuest(world, tbl.id);
+        if (tableFree && tbl) {
+          targetPt = getTableRestTarget(tbl, s.restSeatIndex ?? 0);
+        } else {
+          // Table was taken by a customer — stand up immediately!
+          usedTableIds.delete(s.restTableId);
+          s.isResting = false;
+          s.restTimer = 0;
+          s.restSeatIndex = undefined;
+          s.restRoomId = undefined;
+          s.restTableId = null;
+          s.activeTaskLabel = '让座给顾客 · 返回岗位';
+          restingCount = Math.max(0, restingCount - 1);
+          continue;
+        }
+      } else {
+        // Fallback: dormitory demolished while resting
+        s.isResting = false;
+        s.restTimer = 0;
+        s.restSeatIndex = undefined;
+        s.restRoomId = undefined;
+        s.restTableId = null;
+        restingCount = Math.max(0, restingCount - 1);
+        continue;
+      }
+
+      if (targetPt) {
+        const arrived = stepStaffTowardPoint(s, targetPt.x, targetPt.y, s.moveSpeed, dt);
+        if (!arrived) {
+          s.activeTaskLabel = isOffDutyChef
+            ? s.restRoomId === 'dormitory'
+              ? '厨师下班 · 前往宿舍'
+              : '厨师下班 · 前往餐桌歇息'
+            : s.restRoomId === 'dormitory'
+              ? '前往员工宿舍休息'
+              : '前往空餐桌小憩';
+          continue;
+        }
+      }
+
       s.restTimer = (s.restTimer ?? 0) + dt;
-      // Recover morale and relieve fatigue steadily while seated at the Backstage Restroom / Lounge break table
-      const loungeBonus = s.restRoomId === 'restroom' ? 1.05 : 1.18;
+      const loungeBonus = s.restRoomId === 'dormitory' ? 1.25 : 0.92;
       s.morale = Math.min(100, s.morale + 5.8 * loungeBonus * dt);
       s.fatigue = Math.max(0, s.fatigue - 8.5 * loungeBonus * dt);
-      s.activeTaskLabel =
-        s.restRoomId === 'restroom'
-          ? '后场茶歇区休整 · 恢复士气'
-          : '员工茶室休整 · 恢复精力';
+      s.activeTaskLabel = isOffDutyChef
+        ? s.restRoomId === 'dormitory'
+          ? '厨师已下班 · 宿舍休整中'
+          : '厨师已下班 · 餐桌歇息中'
+        : s.restRoomId === 'dormitory'
+          ? '员工宿舍休整 · 恢复精力'
+          : '前场餐桌小憩 · 恢复体力';
+
+      if (isOffDutyChef) {
+        continue; // Chefs stay off-duty for the rest of CLOSING
+      }
 
       const recoveredEnough =
         (s.morale >= 92 && s.fatigue <= 18 && (s.restTimer ?? 0) >= 3.5) ||
         (world.rushHourActive && s.morale >= 72 && s.fatigue <= 34 && (s.restTimer ?? 0) >= 2.5);
       if (recoveredEnough) {
-        if (typeof s.restSeatIndex === 'number') usedSeats.delete(s.restSeatIndex);
+        if (s.restRoomId === 'dormitory' && typeof s.restSeatIndex === 'number') {
+          usedDormSeats.delete(s.restSeatIndex);
+        } else if (s.restRoomId === 'table' && typeof s.restTableId === 'number') {
+          usedTableIds.delete(s.restTableId);
+        }
         s.isResting = false;
         s.restTimer = 0;
         s.restSeatIndex = undefined;
         s.restRoomId = undefined;
+        s.restTableId = null;
         s.activeTaskLabel = '休整完毕 · 返回岗位';
         restingCount = Math.max(0, restingCount - 1);
       }
       continue;
     }
 
-    // Enter resting break when low morale or high fatigue (never interrupt carrying or active work!)
+    // Periodic staff restroom visit when backstage restroom is built (natural quick break!)
+    const isOnDutyChefOrStall =
+      world.phase === 'PLAYING' &&
+      (Boolean(s.assignedStallPadId) || getStaffCategory(s.role) === 'CHEF');
+    if (
+      restroomBuilt &&
+      !isOnDutyChefOrStall &&
+      usedRestroomSeats.size < maxRestroomStaff &&
+      s.carrying === 'NONE' &&
+      s.taskQueue.length === 0 &&
+      Math.random() < dt * (s.fatigue >= 18 ? 0.085 : 0.042)
+    ) {
+      let rrIdx = 0;
+      while (usedRestroomSeats.has(rrIdx)) rrIdx++;
+      usedRestroomSeats.add(rrIdx);
+      s.isResting = true;
+      s.restTimer = 0;
+      s.restSeatIndex = rrIdx;
+      s.restRoomId = 'restroom';
+      s.restTableId = null;
+      s.activeTaskLabel = '前往卫生间';
+      continue;
+    }
+
+    // Enter resting break when low morale or high fatigue (only in built dormitory OR empty dining table!)
+    // During active PLAYING service, keep assigned stall staff & chefs on duty unless severely exhausted
     const needsBreak = isBreakFriendlyPhase
       ? s.morale < 86 || s.fatigue >= 28
-      : s.morale < 64 || s.fatigue >= 52;
+      : isOnDutyChefOrStall
+        ? s.fatigue >= 86
+        : s.morale < 64 || s.fatigue >= 52;
     if (
       needsBreak &&
       restingCount < maxResting &&
       s.carrying === 'NONE' &&
       s.taskQueue.length === 0
     ) {
-      // Pick open seat: 0,1 = Backstage Restroom break table; 2,3 = Dormitory tea lounge
-      let seatIdx = -1;
-      for (let i = 0; i < 4; i++) {
-        if (!usedSeats.has(i)) {
-          seatIdx = i;
-          break;
-        }
-      }
-      if (seatIdx >= 0) {
-        usedSeats.add(seatIdx);
+      if (dormBuilt && usedDormSeats.size < maxDormSeats) {
+        let seatIdx = 0;
+        while (usedDormSeats.has(seatIdx)) seatIdx++;
+        usedDormSeats.add(seatIdx);
         restingCount++;
         s.isResting = true;
         s.restTimer = 0;
         s.restSeatIndex = seatIdx;
-        s.restRoomId = seatIdx < 2 ? 'restroom' : 'dormitory';
-        s.activeTaskLabel =
-          s.restRoomId === 'restroom'
-            ? '前往后场茶歇桌休整'
-            : '前往员工茶室休整';
+        s.restRoomId = 'dormitory';
+        s.restTableId = null;
+        s.activeTaskLabel = '前往员工宿舍休息';
+      } else {
+        const emptyTable = world.tables.find(
+          (t) =>
+            (t.status === 'READY' || t.status === 'NEEDS_TABLEWARE') &&
+            !t.customer &&
+            !isTableReservedForEnteringGuest(world, t.id) &&
+            !usedTableIds.has(t.id)
+        );
+        if (emptyTable) {
+          usedTableIds.add(emptyTable.id);
+          restingCount++;
+          s.isResting = true;
+          s.restTimer = 0;
+          s.restSeatIndex = emptyTable.id;
+          s.restRoomId = 'table';
+          s.restTableId = emptyTable.id;
+          s.activeTaskLabel = '前往空餐桌小憩';
+        }
       }
     }
   }
@@ -2956,14 +3412,82 @@ function updateStaffRestingBehavior(world: GameWorld, dt: number) {
 
 function assignStaffTasks(world: GameWorld, dt: number) {
   const build = ensureBuildState(world);
-  const washroomDoor = { x: 221, y: 118 };
-  const warehouseDoor = { x: 682, y: 118 };
+  const washroomPt = getBackstageRoomWorldPoint(
+    world,
+    ['dish_washroom'],
+    FRONT_BACK_ARCHWAYS[0].x,
+    -120
+  );
+  const warehousePt = getBackstageRoomWorldPoint(
+    world,
+    ['warehouse_live', 'warehouse_basic'],
+    FRONT_BACK_ARCHWAYS[2].x,
+    -120
+  );
+  const equipPt = getBackstageRoomWorldPoint(
+    world,
+    ['equipment_room'],
+    FRONT_BACK_ARCHWAYS[1].x,
+    -120
+  );
+  const restroomPt = getBackstageRoomWorldPoint(
+    world,
+    ['restroom'],
+    FRONT_BACK_ARCHWAYS[0].x,
+    -480
+  );
+  const isPrep = world.phase === 'PREP';
+  const isClosing = world.phase === 'CLOSING';
+
+  const findStallNeedingRestock = () =>
+    build.frontStalls
+      .filter((st) => {
+        if (!st.zoneId) return false;
+        const def = STALL_TYPE_DEFS[st.zoneId];
+        if ((build.rawMaterials[def.rawMaterialId] ?? 0) <= 0) return false;
+        if (def.serviceMode === 'CHEF_PRODUCE') return st.rawBuffer < 6;
+        return st.dishConfigs.some((dc) => dc.currentStock < dc.targetStock * 0.85);
+      })
+      .sort((a, b) => {
+        const aMin = Math.min(...a.dishConfigs.map((d) => d.currentStock / Math.max(1, d.targetStock)), 1);
+        const bMin = Math.min(...b.dishConfigs.map((d) => d.currentStock / Math.max(1, d.targetStock)), 1);
+        return aMin - bMin;
+      })[0];
+
+  const findSeasoningFixtureNeedingRefill = (urgentOnly = false) =>
+    (build.rawMaterials.seasoning ?? 0) > 0
+      ? build.frontFixtures
+          .filter(
+            (f) =>
+              (f.kind === 'BROTH_COUNTER' || f.kind === 'SAUCE_BAR') &&
+              f.stock < f.maxStock * (urgentOnly ? 0.45 : 0.72)
+          )
+          .sort((a, b) => a.stock / a.maxStock - b.stock / b.maxStock)[0]
+      : undefined;
+
+  const pushWalkToBackstagePoint = (
+    s: HiredStaff,
+    fromX: number,
+    fromY: number,
+    destX: number,
+    destY: number,
+    finalStep: TaskStep
+  ) => {
+    const steps = buildCrossSceneSteps(fromX, fromY, destX, destY, finalStep);
+    s.taskQueue.push(...steps);
+  };
 
   for (const s of world.staff) {
     if (s.isResting) continue;
     if (s.taskQueue.length > 0) continue;
 
-    // Strict exclusive stall assignment: staff assigned to a front stall walk directly there and NEVER take other roles' tasks
+    // During CLOSING, chefs are off-duty (handled in updateStaffRestingBehavior)
+    if (isClosing && getStaffCategory(s.role) === 'CHEF') {
+      s.activeTaskLabel = '厨师已下班';
+      continue;
+    }
+
+    // Strict exclusive stall assignment: assigned chefs ALWAYS stand behind their stall (getStallChefStandPoint)
     if (s.assignedStallPadId) {
       const assignedStall = build.frontStalls.find(
         (st) =>
@@ -2979,16 +3503,17 @@ function assignStaffTasks(world: GameWorld, dt: number) {
         s.carryAmount = 0;
         s.carryBrothId = null;
 
-        const standX = assignedStall.x + assignedStall.w * 0.5;
-        const standY = Math.min(
-          getFrontHallBounds(world.shopLevel).height - 28,
-          assignedStall.y + assignedStall.h + 16
-        );
+        const chefStand = getStallChefStandPoint(assignedStall, world.shopLevel);
+        const slotIdx = Math.max(0, assignedStall.assignedStaffIds.indexOf(s.id));
+        const offsetX = assignedStall.w >= assignedStall.h ? (slotIdx - (assignedStall.assignedStaffIds.length - 1) * 0.5) * 26 : 0;
+        const offsetY = assignedStall.h > assignedStall.w ? (slotIdx - (assignedStall.assignedStaffIds.length - 1) * 0.5) * 24 : 0;
+        const standX = chefStand.x + offsetX;
+        const standY = chefStand.y + offsetY;
         s.homeX = standX;
         s.homeY = standY;
         const stallMeta = getBuffetZoneDef(assignedStall.zoneId);
-        if (Math.hypot(s.x - standX, s.y - standY) > 14) {
-          s.taskQueue.push({
+        if (Math.hypot(s.x - standX, s.y - standY) > 12) {
+          pushWalkToBackstagePoint(s, s.x, s.y, standX, standY, {
             type: 'WALK_TO',
             targetX: standX,
             targetY: standY,
@@ -2996,37 +3521,47 @@ function assignStaffTasks(world: GameWorld, dt: number) {
           });
           s.activeTaskLabel = `前往驻守·${stallMeta.shortName}`;
         } else {
-          s.activeTaskLabel = `驻守·${stallMeta.shortName}`;
+          const frontH = getFrontHallBounds(world.shopLevel).height;
+          s.facing =
+            assignedStall.orientation === 'VERTICAL'
+              ? assignedStall.x < 160
+                ? 0
+                : Math.PI
+              : assignedStall.y > frontH - 96
+                ? -Math.PI / 2
+                : Math.PI / 2;
+          s.activeTaskLabel = `驻守营业·${stallMeta.shortName}`;
         }
         continue;
       } else {
-        // Stall was demolished or assignment cleared
         s.assignedStallPadId = null;
       }
     }
 
+    // Resolve carried items first
     if (s.carrying === 'DIRTY_DISHES') {
-      s.taskQueue.push({
+      pushWalkToBackstagePoint(s, s.x, s.y, washroomPt.x, washroomPt.y, {
         type: 'DROP_DIRTY',
-        targetX: washroomDoor.x,
-        targetY: washroomDoor.y,
+        targetX: washroomPt.x,
+        targetY: washroomPt.y,
         duration: 0.25,
       });
       s.activeTaskLabel = '送脏餐具至后场洗消间';
       continue;
     }
+
     if (s.carrying === 'CLEAN_TABLEWARE') {
       const needy = world.tables.find(
         (t) => t.status === 'NEEDS_TABLEWARE' && (!t.reservedByStaffId || t.reservedByStaffId === s.id)
       );
       if (needy) {
         needy.reservedByStaffId = s.id;
-        s.taskQueue.push({
+        pushWalkToBackstagePoint(s, s.x, s.y, needy.x, needy.y - 34, {
           type: 'SET_TABLEWARE',
           targetX: needy.x,
           targetY: needy.y - 34,
           targetId: needy.id,
-          duration: 0.6,
+          duration: 0.55,
         });
         s.activeTaskLabel = `为 ${needy.id + 1}号桌摆餐具`;
         continue;
@@ -3035,7 +3570,7 @@ function assignStaffTasks(world: GameWorld, dt: number) {
         .filter((f) => f.kind === 'STERILIZER' && f.stock < f.maxStock)
         .sort((a, b) => a.stock - b.stock)[0];
       if (lowSterilizer) {
-        s.taskQueue.push({
+        pushWalkToBackstagePoint(s, s.x, s.y, lowSterilizer.x, lowSterilizer.y + 28, {
           type: 'REFILL_STERILIZER',
           targetX: lowSterilizer.x,
           targetY: lowSterilizer.y + 28,
@@ -3049,6 +3584,7 @@ function assignStaffTasks(world: GameWorld, dt: number) {
       s.carrying = 'NONE';
       s.carryAmount = 0;
     }
+
     if (s.carrying === 'RAW_MATERIAL') {
       const needyStall = build.frontStalls.find(
         (st) =>
@@ -3057,13 +3593,20 @@ function assignStaffTasks(world: GameWorld, dt: number) {
             st.dishConfigs.some((dc) => dc.currentStock < dc.targetStock))
       );
       if (needyStall) {
-        s.taskQueue.push({
-          type: 'DELIVER_RAW_TO_STALL',
-          targetX: needyStall.x + needyStall.w * 0.5,
-          targetY: needyStall.y + needyStall.h + 18,
-          targetId: needyStall.padId,
-          duration: 0.5,
-        });
+        pushWalkToBackstagePoint(
+          s,
+          s.x,
+          s.y,
+          needyStall.x + needyStall.w * 0.5,
+          needyStall.y + needyStall.h + 18,
+          {
+            type: 'DELIVER_RAW_TO_STALL',
+            targetX: needyStall.x + needyStall.w * 0.5,
+            targetY: needyStall.y + needyStall.h + 18,
+            targetId: needyStall.padId,
+            duration: 0.5,
+          }
+        );
         s.activeTaskLabel = '向档口送货补菜';
         continue;
       }
@@ -3071,7 +3614,7 @@ function assignStaffTasks(world: GameWorld, dt: number) {
         (f) => (f.kind === 'BROTH_COUNTER' || f.kind === 'SAUCE_BAR') && f.stock < f.maxStock
       );
       if (needySeasonFix) {
-        s.taskQueue.push({
+        pushWalkToBackstagePoint(s, s.x, s.y, needySeasonFix.x, needySeasonFix.y + 28, {
           type: 'REFILL_SEASONING_FIXTURE',
           targetX: needySeasonFix.x,
           targetY: needySeasonFix.y + 28,
@@ -3085,582 +3628,483 @@ function assignStaffTasks(world: GameWorld, dt: number) {
       s.carryAmount = 0;
     }
 
-    // Shared helpers for server replenishment of stalls & front fixtures
-    const findStallNeedingRestock = () =>
-      build.frontStalls
-        .filter((st) => {
-          if (!st.zoneId) return false;
-          const def = STALL_TYPE_DEFS[st.zoneId];
-          if ((build.rawMaterials[def.rawMaterialId] ?? 0) <= 0) return false;
-          if (def.serviceMode === 'CHEF_PRODUCE') return st.rawBuffer < 6;
-          return st.dishConfigs.some((dc) => dc.currentStock < dc.targetStock * 0.85);
-        })
-        .sort((a, b) => {
-          const aMin = Math.min(...a.dishConfigs.map((d) => d.currentStock / Math.max(1, d.targetStock)), 1);
-          const bMin = Math.min(...b.dishConfigs.map((d) => d.currentStock / Math.max(1, d.targetStock)), 1);
-          return aMin - bMin;
-        })[0];
+    // ---- Helper task builders (usable by any waiter with matching skill trait!) ----
+    const tryAssignRunnerTask = (allowDirtyAssist: boolean): boolean => {
+      // 1) Take broth order
+      const ordering = world.tables
+        .filter(
+          (t) =>
+            t.status === 'ORDERING_BROTH' &&
+            t.customer &&
+            (!t.reservedByStaffId || t.reservedByStaffId === s.id)
+        )
+        .sort((a, b) => (a.customer?.patience ?? 100) - (b.customer?.patience ?? 100))[0];
+      if (ordering && ordering.customer) {
+        ordering.reservedByStaffId = s.id;
+        pushWalkToBackstagePoint(s, s.x, s.y, ordering.x, ordering.y - 34, {
+          type: 'TAKE_BROTH_ORDER',
+          targetX: ordering.x,
+          targetY: ordering.y - 34,
+          targetId: ordering.id,
+          duration: 0.4,
+        });
+        s.activeTaskLabel = `记录 ${ordering.id + 1}号桌锅底`;
+        return true;
+      }
 
-    const findSeasoningFixtureNeedingRefill = (urgentOnly = false) =>
-      (build.rawMaterials.seasoning ?? 0) > 0
-        ? build.frontFixtures
-            .filter(
-              (f) =>
-                (f.kind === 'BROTH_COUNTER' || f.kind === 'SAUCE_BAR') &&
-                f.stock < f.maxStock * (urgentOnly ? 0.45 : 0.72)
-            )
-            .sort((a, b) => a.stock / a.maxStock - b.stock / b.maxStock)[0]
-        : undefined;
+      // 2) Prep pending broth strictly at front-hall BROTH_COUNTER
+      const preppingTable = world.tables
+        .filter(
+          (t) =>
+            t.status === 'PREPPING_BROTH' &&
+            t.customer &&
+            (!t.reservedByStaffId || t.reservedByStaffId === s.id)
+        )
+        .sort((a, b) => (a.customer?.patience ?? 100) - (b.customer?.patience ?? 100))[0];
+      const brothCounter = build.frontFixtures
+        .filter((f) => f.kind === 'BROTH_COUNTER')
+        .sort((a, b) => b.stock - a.stock)[0];
+      if (preppingTable && preppingTable.customer && brothCounter && !build.powerOutage) {
+        if (brothCounter.stock > 0) {
+          preppingTable.reservedByStaffId = s.id;
+          const ord = build.brothPrepOrders.find((o) => o.tableId === preppingTable.id && !o.ready);
+          const prepDur = Math.max(0.75, (ord?.prepTotal ?? 3) * 0.35);
+          pushWalkToBackstagePoint(s, s.x, s.y, brothCounter.x, brothCounter.y + 30, {
+            type: 'PREP_BROTH_BASE',
+            targetX: brothCounter.x,
+            targetY: brothCounter.y + 30,
+            targetId: preppingTable.id,
+            duration: prepDur,
+          });
+          s.taskQueue.push(
+            {
+              type: 'PICKUP_BROTH',
+              targetX: brothCounter.x,
+              targetY: brothCounter.y + 30,
+              brothId: preppingTable.customer.brothId,
+              duration: 0.35,
+            },
+            {
+              type: 'SERVE_BROTH',
+              targetX: preppingTable.x,
+              targetY: preppingTable.y - 34,
+              targetId: preppingTable.id,
+              duration: 0.45,
+            }
+          );
+          s.activeTaskLabel = `锅底台配锅→${preppingTable.id + 1}号桌`;
+          return true;
+        } else if ((build.rawMaterials.seasoning ?? 0) > 0) {
+          pushWalkToBackstagePoint(s, s.x, s.y, warehousePt.x, warehousePt.y, {
+            type: 'LOAD_RAW_FROM_WAREHOUSE',
+            targetX: warehousePt.x,
+            targetY: warehousePt.y,
+            duration: 0.4,
+          });
+          pushWalkToBackstagePoint(s, warehousePt.x, warehousePt.y, brothCounter.x, brothCounter.y + 28, {
+            type: 'REFILL_SEASONING_FIXTURE',
+            targetX: brothCounter.x,
+            targetY: brothCounter.y + 28,
+            targetId: brothCounter.id,
+            duration: 0.45,
+          });
+          s.activeTaskLabel = '补充锅底台底料';
+          return true;
+        }
+      }
 
-    switch (s.role) {
-      case 'HOST': {
+      // 3) Serve ready broth to WAITING_BROTH
+      const waiting = world.tables
+        .filter(
+          (t) =>
+            t.status === 'WAITING_BROTH' &&
+            t.customer &&
+            (!t.reservedByStaffId || t.reservedByStaffId === s.id)
+        )
+        .sort((a, b) => (a.customer?.patience ?? 100) - (b.customer?.patience ?? 100))[0];
+      if (waiting && waiting.customer) {
+        waiting.reservedByStaffId = s.id;
+        const brothPass = getBrothPassAnchor(world);
+        pushWalkToBackstagePoint(s, s.x, s.y, brothPass.x, brothPass.y, {
+          type: 'PICKUP_BROTH',
+          targetX: brothPass.x,
+          targetY: brothPass.y,
+          brothId: waiting.customer.brothId,
+          duration: 0.4,
+        });
+        s.taskQueue.push({
+          type: 'SERVE_BROTH',
+          targetX: waiting.x,
+          targetY: waiting.y - 34,
+          targetId: waiting.id,
+          duration: 0.45,
+        });
+        s.activeTaskLabel = `端锅底至 ${waiting.id + 1}号桌`;
+        return true;
+      }
+
+      // 4) Assist clearing DIRTY tables after guests finish dining (Item 17b: 上锅传菜员配合清理餐桌!)
+      if (allowDirtyAssist) {
+        const dirty = world.tables
+          .filter((t) => t.status === 'DIRTY' && (!t.reservedByStaffId || t.reservedByStaffId === s.id))
+          .sort((a, b) => b.dirtyTime - a.dirtyTime)[0];
+        if (dirty) {
+          dirty.reservedByStaffId = s.id;
+          pushWalkToBackstagePoint(s, s.x, s.y, dirty.x, dirty.y - 34, {
+            type: 'CLEAR_TABLE',
+            targetX: dirty.x,
+            targetY: dirty.y - 34,
+            targetId: dirty.id,
+            duration: 0.75,
+          });
+          pushWalkToBackstagePoint(s, dirty.x, dirty.y - 34, washroomPt.x, washroomPt.y, {
+            type: 'DROP_DIRTY',
+            targetX: washroomPt.x,
+            targetY: washroomPt.y,
+            duration: 0.25,
+          });
+          s.activeTaskLabel = `配合清理 ${dirty.id + 1}号桌→洗消间`;
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const tryAssignBusserTask = (): boolean => {
+      const dirtyList = world.tables
+        .filter(
+          (t) => t.status === 'DIRTY' && (!t.reservedByStaffId || t.reservedByStaffId === s.id)
+        )
+        .sort((a, b) => b.dirtyTime - a.dirtyTime);
+      if (dirtyList.length > 0) {
+        const maxTrip = build.logistics.bussingCartLevel >= 1 ? 4 : 1;
+        const batch = dirtyList.slice(0, maxTrip);
+        let curX = s.x;
+        let curY = s.y;
+        for (const dtTable of batch) {
+          dtTable.reservedByStaffId = s.id;
+          pushWalkToBackstagePoint(s, curX, curY, dtTable.x, dtTable.y - 34, {
+            type: 'CLEAR_TABLE',
+            targetX: dtTable.x,
+            targetY: dtTable.y - 34,
+            targetId: dtTable.id,
+            duration: build.logistics.bussingCartLevel >= 1 ? 0.55 : 0.8,
+          });
+          curX = dtTable.x;
+          curY = dtTable.y - 34;
+        }
+        pushWalkToBackstagePoint(s, curX, curY, washroomPt.x, washroomPt.y, {
+          type: 'DROP_DIRTY',
+          targetX: washroomPt.x,
+          targetY: washroomPt.y,
+          duration: 0.25,
+        });
+        s.activeTaskLabel =
+          batch.length > 1
+            ? `推收餐车收 ${batch.length} 桌→洗消间`
+            : `收 ${batch[0].id + 1}号桌→洗消间`;
+        return true;
+      }
+
+      // Mid-meal plate clearing on DINING tables (Item 17b: 就餐时收桌保洁员收掉餐盘)
+      if (!isPrep) {
+        const diningNeedClear = world.tables.find(
+          (t) =>
+            t.status === 'DINING' &&
+            t.customer &&
+            t.customer.dineProgress >= 34 &&
+            t.customer.dineProgress <= 82 &&
+            !t.reservedByStaffId &&
+            Math.random() < 0.35
+        );
+        if (diningNeedClear) {
+          diningNeedClear.reservedByStaffId = s.id;
+          pushWalkToBackstagePoint(s, s.x, s.y, diningNeedClear.x, diningNeedClear.y - 34, {
+            type: 'CLEAR_DINING_PLATES',
+            targetX: diningNeedClear.x,
+            targetY: diningNeedClear.y - 34,
+            targetId: diningNeedClear.id,
+            duration: 0.65,
+          });
+          pushWalkToBackstagePoint(
+            s,
+            diningNeedClear.x,
+            diningNeedClear.y - 34,
+            washroomPt.x,
+            washroomPt.y,
+            {
+              type: 'DROP_DIRTY',
+              targetX: washroomPt.x,
+              targetY: washroomPt.y,
+              duration: 0.25,
+            }
+          );
+          s.activeTaskLabel = `巡台收 ${diningNeedClear.id + 1}号桌空盘`;
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const tryAssignSetterTask = (): boolean => {
+      const needyTables = world.tables.filter(
+        (t) =>
+          t.status === 'NEEDS_TABLEWARE' &&
+          (!t.reservedByStaffId || t.reservedByStaffId === s.id)
+      );
+      const stockedSterilizer = [...build.frontFixtures]
+        .filter((f) => f.kind === 'STERILIZER' && f.stock > 0)
+        .sort((a, b) => b.stock - a.stock)[0];
+      if (needyTables.length > 0 && stockedSterilizer) {
+        const count = Math.min(s.carryCapacity, needyTables.length, stockedSterilizer.stock);
+        const targets = needyTables.slice(0, count);
+        pushWalkToBackstagePoint(s, s.x, s.y, stockedSterilizer.x, stockedSterilizer.y + 28, {
+          type: 'PICKUP_STERILIZER_DISH',
+          targetX: stockedSterilizer.x,
+          targetY: stockedSterilizer.y + 28,
+          targetId: stockedSterilizer.id,
+          duration: 0.35,
+        });
+        targets.forEach((t) => {
+          t.reservedByStaffId = s.id;
+          s.taskQueue.push({
+            type: 'SET_TABLEWARE',
+            targetX: t.x,
+            targetY: t.y - 34,
+            targetId: t.id,
+            duration: 0.55,
+          });
+        });
+        s.activeTaskLabel = `消毒柜取盘摆台 (${targets.length}桌)`;
+        return true;
+      }
+
+      const lowSterilizer = [...build.frontFixtures]
+        .filter((f) => f.kind === 'STERILIZER' && f.stock < f.maxStock * 0.85)
+        .sort((a, b) => a.stock - b.stock)[0];
+      if (lowSterilizer && world.cleanDishes > 0) {
+        pushWalkToBackstagePoint(s, s.x, s.y, washroomPt.x, washroomPt.y, {
+          type: 'PICKUP_CLEAN_DISH',
+          targetX: washroomPt.x,
+          targetY: washroomPt.y,
+          duration: 0.4,
+        });
+        pushWalkToBackstagePoint(
+          s,
+          washroomPt.x,
+          washroomPt.y,
+          lowSterilizer.x,
+          lowSterilizer.y + 28,
+          {
+            type: 'REFILL_STERILIZER',
+            targetX: lowSterilizer.x,
+            targetY: lowSterilizer.y + 28,
+            targetId: lowSterilizer.id,
+            duration: 0.45,
+          }
+        );
+        s.activeTaskLabel = '洗消间运盘补消毒柜';
+        return true;
+      }
+      return false;
+    };
+
+    const tryAssignStockerTask = (): boolean => {
+      const targetStall = findStallNeedingRestock();
+      if (targetStall && targetStall.zoneId) {
+        const sDef = STALL_TYPE_DEFS[targetStall.zoneId];
+        pushWalkToBackstagePoint(s, s.x, s.y, warehousePt.x, warehousePt.y, {
+          type: 'LOAD_RAW_FROM_WAREHOUSE',
+          targetX: warehousePt.x,
+          targetY: warehousePt.y,
+          duration: 0.45,
+        });
+        pushWalkToBackstagePoint(
+          s,
+          warehousePt.x,
+          warehousePt.y,
+          targetStall.x + targetStall.w * 0.5,
+          targetStall.y + targetStall.h + 18,
+          {
+            type: 'DELIVER_RAW_TO_STALL',
+            targetX: targetStall.x + targetStall.w * 0.5,
+            targetY: targetStall.y + targetStall.h + 18,
+            targetId: targetStall.padId,
+            duration: 0.55,
+          }
+        );
+        s.activeTaskLabel = `补货·${sDef.shortName}`;
+        return true;
+      }
+      const lowFix = findSeasoningFixtureNeedingRefill(false);
+      if (lowFix) {
+        pushWalkToBackstagePoint(s, s.x, s.y, warehousePt.x, warehousePt.y, {
+          type: 'LOAD_RAW_FROM_WAREHOUSE',
+          targetX: warehousePt.x,
+          targetY: warehousePt.y,
+          duration: 0.4,
+        });
+        pushWalkToBackstagePoint(s, warehousePt.x, warehousePt.y, lowFix.x, lowFix.y + 28, {
+          type: 'REFILL_SEASONING_FIXTURE',
+          targetX: lowFix.x,
+          targetY: lowFix.y + 28,
+          targetId: lowFix.id,
+          duration: 0.45,
+        });
+        s.activeTaskLabel = lowFix.kind === 'BROTH_COUNTER' ? '补充锅底台调料' : '补充小料台调料';
+        return true;
+      }
+      return false;
+    };
+
+    // ---- During PREP (开店前准备): focus on tableware prep & washing leftovers ----
+    if (isPrep) {
+      if (staffHasTrait(s, 'SETTER')) {
+        if (tryAssignSetterTask()) continue;
+      }
+      if (s.role === 'DISHWASHER') {
+        if (washroomPt.built) {
+          s.homeX = washroomPt.x;
+          s.homeY = washroomPt.y;
+        }
+        if (world.dirtyDishes > 0 && !build.powerOutage && !build.waterOutage) {
+          pushWalkToBackstagePoint(s, s.x, s.y, washroomPt.x, washroomPt.y, {
+            type: 'WASH_DISHES',
+            targetX: washroomPt.x,
+            targetY: washroomPt.y,
+            duration: 0.9,
+          });
+          s.activeTaskLabel = '开店前洗净餐具中';
+          continue;
+        }
+      }
+      if (s.role === 'HOST') {
         const entrance = getFrontHallEntranceLayout(world.shopLevel);
         s.homeX = entrance.hostHome.x;
         s.homeY = entrance.hostHome.y;
-        const readyTable = world.tables.find((t) => t.status === 'READY');
-        if (world.queue.length > 0 && readyTable) {
-          s.taskQueue.push({
+      }
+      if (s.role === 'TECHNICIAN' && equipPt.built) {
+        s.homeX = equipPt.x;
+        s.homeY = equipPt.y;
+      }
+      s.activeTaskLabel = '开店前准备待命';
+    } else {
+      // ---- PLAYING & CLOSING Dispatch by 3 Categories & Multi-Skill Traits ----
+      const category = getStaffCategory(s.role);
+
+      if (category === 'WAITER') {
+        let assigned = false;
+        // 1. Prioritize primary role duty
+        if (s.role === 'RUNNER') assigned = tryAssignRunnerTask(true);
+        else if (s.role === 'BUSSER') assigned = tryAssignBusserTask();
+        else if (s.role === 'SETTER') assigned = tryAssignSetterTask();
+        else if (s.role === 'STOCKER') assigned = tryAssignStockerTask();
+
+        // 2. Fallback to any other waiter skill traits owned by this staff!
+        if (!assigned && staffHasTrait(s, 'RUNNER')) assigned = tryAssignRunnerTask(true);
+        if (!assigned && staffHasTrait(s, 'BUSSER')) assigned = tryAssignBusserTask();
+        if (!assigned && staffHasTrait(s, 'SETTER')) assigned = tryAssignSetterTask();
+        if (!assigned && !isClosing && staffHasTrait(s, 'STOCKER')) assigned = tryAssignStockerTask();
+
+        if (!assigned) {
+          s.activeTaskLabel = isClosing ? '闭店前场巡视收尾' : '前场巡视候命';
+        }
+      } else if (s.role === 'HOST') {
+        const entrance = getFrontHallEntranceLayout(world.shopLevel);
+        s.homeX = entrance.hostHome.x;
+        s.homeY = entrance.hostHome.y;
+        const readyTable = world.tables.find(
+          (t) => t.status === 'READY' && !isTableReservedForEnteringGuest(world, t.id)
+        );
+        if (!isClosing && world.queue.length > 0 && readyTable) {
+          pushWalkToBackstagePoint(s, s.x, s.y, entrance.receptionStand.x, entrance.receptionStand.y, {
             type: 'WELCOME_GUEST',
             targetX: entrance.receptionStand.x,
             targetY: entrance.receptionStand.y,
             targetId: readyTable.id,
-            duration: 0.6,
+            duration: 0.55,
           });
           s.activeTaskLabel = '迎宾带位中';
         } else {
-          // Also help record broth orders for newly seated guests!
-          const ordering = world.tables.find(
-            (t) =>
-              t.status === 'ORDERING_BROTH' &&
-              t.customer &&
-              (!t.reservedByStaffId || t.reservedByStaffId === s.id)
-          );
-          if (ordering) {
-            ordering.reservedByStaffId = s.id;
-            s.taskQueue.push({
-              type: 'TAKE_BROTH_ORDER',
-              targetX: ordering.x,
-              targetY: ordering.y - 34,
-              targetId: ordering.id,
-              duration: 0.45,
-            });
-            s.activeTaskLabel = `记录 ${ordering.id + 1}号桌锅底`;
-          } else {
-            s.activeTaskLabel = '迎宾待命';
-          }
+          s.activeTaskLabel = isClosing ? '闭店送客中' : '迎宾台值守';
         }
-        break;
-      }
-
-      case 'STOCKER': {
-        const targetStall = findStallNeedingRestock();
-        if (targetStall && targetStall.zoneId) {
-          const sDef = STALL_TYPE_DEFS[targetStall.zoneId];
-          s.taskQueue.push(
-            {
-              type: 'LOAD_RAW_FROM_WAREHOUSE',
-              targetX: warehouseDoor.x,
-              targetY: warehouseDoor.y,
-              duration: 0.45,
-            },
-            {
-              type: 'DELIVER_RAW_TO_STALL',
-              targetX: targetStall.x + targetStall.w * 0.5,
-              targetY: targetStall.y + targetStall.h + 18,
-              targetId: targetStall.padId,
-              duration: 0.55,
-            }
-          );
-          s.activeTaskLabel = `补货·${sDef.shortName}`;
-        } else {
-          const lowFix = findSeasoningFixtureNeedingRefill(false);
-          if (lowFix) {
-            s.taskQueue.push(
-              {
-                type: 'LOAD_RAW_FROM_WAREHOUSE',
-                targetX: warehouseDoor.x,
-                targetY: warehouseDoor.y,
-                duration: 0.4,
-              },
-              {
-                type: 'REFILL_SEASONING_FIXTURE',
-                targetX: lowFix.x,
-                targetY: lowFix.y + 28,
-                targetId: lowFix.id,
-                duration: 0.45,
-              }
-            );
-            s.activeTaskLabel = lowFix.kind === 'BROTH_COUNTER' ? '补充锅底台调料' : '补充小料台调料';
-          } else {
-            s.activeTaskLabel = '巡视前场各档口';
-          }
+      } else if (s.role === 'DISHWASHER') {
+        if (washroomPt.built) {
+          s.homeX = washroomPt.x;
+          s.homeY = washroomPt.y;
         }
-        break;
-      }
-
-      case 'RUNNER': {
-        // Priority 1: Take broth orders for newly seated tables
-        const ordering = world.tables
-          .filter(
-            (t) =>
-              t.status === 'ORDERING_BROTH' &&
-              t.customer &&
-              (!t.reservedByStaffId || t.reservedByStaffId === s.id)
-          )
-          .sort((a, b) => (a.customer?.patience ?? 100) - (b.customer?.patience ?? 100))[0];
-        if (ordering && ordering.customer) {
-          ordering.reservedByStaffId = s.id;
-          s.taskQueue.push({
-            type: 'TAKE_BROTH_ORDER',
-            targetX: ordering.x,
-            targetY: ordering.y - 34,
-            targetId: ordering.id,
-            duration: 0.4,
-          });
-          s.activeTaskLabel = `记录 ${ordering.id + 1}号桌锅底`;
-          break;
-        }
-
-        // Priority 2: Prep pending broth STRICTLY at front-hall BROTH_COUNTER (consuming broth seasoning!)
-        const preppingTable = world.tables
-          .filter(
-            (t) =>
-              t.status === 'PREPPING_BROTH' &&
-              t.customer &&
-              (!t.reservedByStaffId || t.reservedByStaffId === s.id)
-          )
-          .sort((a, b) => (a.customer?.patience ?? 100) - (b.customer?.patience ?? 100))[0];
-        const brothCounter = build.frontFixtures
-          .filter((f) => f.kind === 'BROTH_COUNTER')
-          .sort((a, b) => b.stock - a.stock)[0];
-        if (preppingTable && preppingTable.customer && brothCounter && !build.powerOutage) {
-          if (brothCounter.stock > 0) {
-            preppingTable.reservedByStaffId = s.id;
-            const ord = build.brothPrepOrders.find((o) => o.tableId === preppingTable.id && !o.ready);
-            const prepDur = Math.max(0.75, (ord?.prepTotal ?? 3) * 0.35);
-            s.taskQueue.push(
-              {
-                type: 'PREP_BROTH_BASE',
-                targetX: brothCounter.x,
-                targetY: brothCounter.y + 30,
-                targetId: preppingTable.id,
-                duration: prepDur,
-              },
-              {
-                type: 'PICKUP_BROTH',
-                targetX: brothCounter.x,
-                targetY: brothCounter.y + 30,
-                brothId: preppingTable.customer.brothId,
-                duration: 0.35,
-              },
-              {
-                type: 'SERVE_BROTH',
-                targetX: preppingTable.x,
-                targetY: preppingTable.y - 34,
-                targetId: preppingTable.id,
-                duration: 0.45,
-              }
-            );
-            s.activeTaskLabel = `锅底台配锅→${preppingTable.id + 1}号桌`;
-            break;
-          } else if ((build.rawMaterials.seasoning ?? 0) > 0) {
-            s.taskQueue.push(
-              {
-                type: 'LOAD_RAW_FROM_WAREHOUSE',
-                targetX: warehouseDoor.x,
-                targetY: warehouseDoor.y,
-                duration: 0.4,
-              },
-              {
-                type: 'REFILL_SEASONING_FIXTURE',
-                targetX: brothCounter.x,
-                targetY: brothCounter.y + 28,
-                targetId: brothCounter.id,
-                duration: 0.45,
-              }
-            );
-            s.activeTaskLabel = '补充锅底台底料';
-            break;
-          }
-        }
-
-        // Priority 3: Serve already-prepped broth to WAITING_BROTH tables
-        const waiting = world.tables
-          .filter(
-            (t) =>
-              t.status === 'WAITING_BROTH' &&
-              t.customer &&
-              (!t.reservedByStaffId || t.reservedByStaffId === s.id)
-          )
-          .sort((a, b) => (a.customer?.patience ?? 100) - (b.customer?.patience ?? 100))[0];
-        if (waiting && waiting.customer) {
-          waiting.reservedByStaffId = s.id;
-          const brothPass = getBrothPassAnchor(world);
-          s.taskQueue.push(
-            {
-              type: 'PICKUP_BROTH',
-              targetX: brothPass.x,
-              targetY: brothPass.y,
-              brothId: waiting.customer.brothId,
-              duration: 0.4,
-            },
-            {
-              type: 'SERVE_BROTH',
-              targetX: waiting.x,
-              targetY: waiting.y - 34,
-              targetId: waiting.id,
-              duration: 0.45,
-            }
-          );
-          s.activeTaskLabel = `端锅底至 ${waiting.id + 1}号桌`;
-          break;
-        }
-
-        // Priority 4: Assist refilling low Broth Counter / Sauce Bar / Front Stalls when idle
-        const lowSeasonFix = findSeasoningFixtureNeedingRefill(false);
-        if (lowSeasonFix) {
-          s.taskQueue.push(
-            {
-              type: 'LOAD_RAW_FROM_WAREHOUSE',
-              targetX: warehouseDoor.x,
-              targetY: warehouseDoor.y,
-              duration: 0.4,
-            },
-            {
-              type: 'REFILL_SEASONING_FIXTURE',
-              targetX: lowSeasonFix.x,
-              targetY: lowSeasonFix.y + 28,
-              targetId: lowSeasonFix.id,
-              duration: 0.45,
-            }
-          );
-          s.activeTaskLabel = lowSeasonFix.kind === 'BROTH_COUNTER' ? '补充锅底台底料' : '补充小料台调料';
-          break;
-        }
-        const lowStall = findStallNeedingRestock();
-        if (lowStall && lowStall.zoneId) {
-          s.taskQueue.push(
-            {
-              type: 'LOAD_RAW_FROM_WAREHOUSE',
-              targetX: warehouseDoor.x,
-              targetY: warehouseDoor.y,
-              duration: 0.45,
-            },
-            {
-              type: 'DELIVER_RAW_TO_STALL',
-              targetX: lowStall.x + lowStall.w * 0.5,
-              targetY: lowStall.y + lowStall.h + 18,
-              targetId: lowStall.padId,
-              duration: 0.55,
-            }
-          );
-          s.activeTaskLabel = `协助补菜·${STALL_TYPE_DEFS[lowStall.zoneId].shortName}`;
-        } else {
-          s.activeTaskLabel = '巡场候命';
-        }
-        break;
-      }
-
-      case 'BUSSER': {
-        const dirtyList = world.tables
-          .filter(
-            (t) => t.status === 'DIRTY' && (!t.reservedByStaffId || t.reservedByStaffId === s.id)
-          )
-          .sort((a, b) => b.dirtyTime - a.dirtyTime);
-        if (dirtyList.length > 0) {
-          // Upgraded bussing cart collects up to 4 tables in one trip!
-          const maxTrip = build.logistics.bussingCartLevel >= 1 ? 4 : 1;
-          const batch = dirtyList.slice(0, maxTrip);
-          for (const dtTable of batch) {
-            dtTable.reservedByStaffId = s.id;
-            s.taskQueue.push({
-              type: 'CLEAR_TABLE',
-              targetX: dtTable.x,
-              targetY: dtTable.y - 34,
-              targetId: dtTable.id,
-              duration: build.logistics.bussingCartLevel >= 1 ? 0.55 : 0.85,
-            });
-          }
-          s.taskQueue.push({
-            type: 'DROP_DIRTY',
-            targetX: washroomDoor.x,
-            targetY: washroomDoor.y,
-            duration: 0.25,
-          });
-          s.activeTaskLabel =
-            batch.length > 1
-              ? `推收餐车收 ${batch.length} 桌送洗消间`
-              : `收 ${batch[0].id + 1}号桌送后场洗消间`;
-        } else {
-          s.activeTaskLabel = '巡场收桌保洁';
-        }
-        break;
-      }
-
-      case 'DISHWASHER': {
         if (world.dirtyDishes > 0 && !build.powerOutage && !build.waterOutage) {
-          s.taskQueue.push({
+          pushWalkToBackstagePoint(s, s.x, s.y, washroomPt.x, washroomPt.y, {
             type: 'WASH_DISHES',
-            targetX: washroomDoor.x,
-            targetY: washroomDoor.y,
-            duration: 0.95,
+            targetX: washroomPt.x,
+            targetY: washroomPt.y,
+            duration: 0.9,
           });
-          s.activeTaskLabel = build.dishwashOverloaded ? '洗消间超载抢洗中！' : '后场洗消间洗碗中';
+          s.activeTaskLabel = build.dishwashOverloaded ? '洗消间超载抢洗中！' : '洗消间洗碗中';
         } else if (build.powerOutage || build.waterOutage) {
           s.activeTaskLabel = build.powerOutage ? '停电停工' : '断水停工';
         } else {
-          s.activeTaskLabel = '后场洗消间待命';
+          s.activeTaskLabel = '洗消间待命';
         }
-        break;
-      }
-
-      case 'SETTER': {
-        // Priority 1: Set NEEDS_TABLEWARE tables by picking clean dishes from front-hall STERILIZER (consuming sterilizer stock!)
-        const needyTables = world.tables.filter(
-          (t) =>
-            t.status === 'NEEDS_TABLEWARE' &&
-            (!t.reservedByStaffId || t.reservedByStaffId === s.id)
+      } else if (s.role === 'TECHNICIAN') {
+        if (equipPt.built) {
+          s.homeX = equipPt.x;
+          s.homeY = equipPt.y;
+        }
+        if ((world.equipmentHealth < 94 || world.oxygenLevel < 94) && equipPt.built) {
+          pushWalkToBackstagePoint(s, s.x, s.y, equipPt.x, equipPt.y, {
+            type: 'INSPECT_EQUIPMENT',
+            targetX: equipPt.x,
+            targetY: equipPt.y,
+            duration: 1.4,
+          });
+          s.activeTaskLabel = '巡检设备间水电机组';
+        } else if (world.restroomCleanliness < 94 && restroomPt.built) {
+          pushWalkToBackstagePoint(s, s.x, s.y, restroomPt.x, restroomPt.y, {
+            type: 'CLEAN_RESTROOM',
+            targetX: restroomPt.x,
+            targetY: restroomPt.y,
+            duration: 1.4,
+          });
+          s.activeTaskLabel = '维护卫生间洁净度';
+        } else {
+          s.activeTaskLabel = isClosing ? '闭店设备与卫生间巡检' : '水电设备值守中';
+        }
+      } else if (s.role === 'INVENTORY_CLERK') {
+        if (warehousePt.built) {
+          s.homeX = warehousePt.x;
+          s.homeY = warehousePt.y;
+        }
+        s.activeTaskLabel = isClosing ? '盘点仓库与采购核验' : '后场仓库盘点中';
+      } else if (category === 'CHEF') {
+        // Unassigned chefs stand behind matching configured stalls throughout business hours!
+        const configuredStalls = build.frontStalls.filter(
+          (st) => st.zoneId !== null && st.dishConfigs.length > 0
         );
-        const stockedSterilizer = [...build.frontFixtures]
-          .filter((f) => f.kind === 'STERILIZER' && f.stock > 0)
-          .sort((a, b) => b.stock - a.stock)[0];
-        if (needyTables.length > 0 && stockedSterilizer) {
-          const count = Math.min(s.carryCapacity, needyTables.length, stockedSterilizer.stock);
-          const targets = needyTables.slice(0, count);
-          s.taskQueue.push({
-            type: 'PICKUP_STERILIZER_DISH',
-            targetX: stockedSterilizer.x,
-            targetY: stockedSterilizer.y + 28,
-            targetId: stockedSterilizer.id,
-            duration: 0.35,
-          });
-          targets.forEach((t) => {
-            t.reservedByStaffId = s.id;
-            s.taskQueue.push({
-              type: 'SET_TABLEWARE',
-              targetX: t.x,
-              targetY: t.y - 34,
-              targetId: t.id,
-              duration: 0.55,
+        const matchingStall =
+          configuredStalls.find((st) => staffHasTrait(s, getRequiredTraitForStall(st.zoneId!))) ??
+          configuredStalls.find((st) => STALL_TYPE_DEFS[st.zoneId!].serviceMode !== 'SELF_SERVE') ??
+          configuredStalls[0];
+        if (matchingStall && matchingStall.zoneId) {
+          const behindPt = getStallChefStandPoint(matchingStall, world.shopLevel);
+          s.homeX = behindPt.x;
+          s.homeY = behindPt.y;
+          if (Math.hypot(s.x - behindPt.x, s.y - behindPt.y) > 14) {
+            pushWalkToBackstagePoint(s, s.x, s.y, behindPt.x, behindPt.y, {
+              type: 'WALK_TO',
+              targetX: behindPt.x,
+              targetY: behindPt.y,
+              duration: 0.05,
             });
-          });
-          s.activeTaskLabel = `消毒柜取盘摆台 (${targets.length}桌)`;
-          break;
-        }
-
-        // Priority 2: Refill front-hall STERILIZER from backstage dishwashroom clean dishes
-        const lowSterilizer = [...build.frontFixtures]
-          .filter((f) => f.kind === 'STERILIZER' && f.stock < f.maxStock * 0.8)
-          .sort((a, b) => a.stock - b.stock)[0];
-        if (lowSterilizer && world.cleanDishes > 0) {
-          s.taskQueue.push(
-            {
-              type: 'PICKUP_CLEAN_DISH',
-              targetX: washroomDoor.x,
-              targetY: washroomDoor.y,
-              duration: 0.4,
-            },
-            {
-              type: 'REFILL_STERILIZER',
-              targetX: lowSterilizer.x,
-              targetY: lowSterilizer.y + 28,
-              targetId: lowSterilizer.id,
-              duration: 0.45,
-            }
-          );
-          s.activeTaskLabel = '洗消间运盘补消毒柜';
-          break;
-        }
-
-        // Priority 3: Help refill low Sauce Bar / Broth Counter or Front Stalls when idle
-        const lowFix = findSeasoningFixtureNeedingRefill(false);
-        if (lowFix) {
-          s.taskQueue.push(
-            {
-              type: 'LOAD_RAW_FROM_WAREHOUSE',
-              targetX: warehouseDoor.x,
-              targetY: warehouseDoor.y,
-              duration: 0.4,
-            },
-            {
-              type: 'REFILL_SEASONING_FIXTURE',
-              targetX: lowFix.x,
-              targetY: lowFix.y + 28,
-              targetId: lowFix.id,
-              duration: 0.45,
-            }
-          );
-          s.activeTaskLabel = lowFix.kind === 'BROTH_COUNTER' ? '补充锅底台底料' : '补充小料台调料';
-          break;
-        }
-        const lowStall = findStallNeedingRestock();
-        if (lowStall && lowStall.zoneId) {
-          s.taskQueue.push(
-            {
-              type: 'LOAD_RAW_FROM_WAREHOUSE',
-              targetX: warehouseDoor.x,
-              targetY: warehouseDoor.y,
-              duration: 0.45,
-            },
-            {
-              type: 'DELIVER_RAW_TO_STALL',
-              targetX: lowStall.x + lowStall.w * 0.5,
-              targetY: lowStall.y + lowStall.h + 18,
-              targetId: lowStall.padId,
-              duration: 0.55,
-            }
-          );
-          s.activeTaskLabel = `补菜·${STALL_TYPE_DEFS[lowStall.zoneId].shortName}`;
+            s.activeTaskLabel = `前往档口·${STALL_TYPE_DEFS[matchingStall.zoneId].shortName}`;
+          } else {
+            const frontH = getFrontHallBounds(world.shopLevel).height;
+            s.facing = matchingStall.y > frontH - 96 ? -Math.PI / 2 : Math.PI / 2;
+            s.activeTaskLabel = `档口后方营业·${STALL_TYPE_DEFS[matchingStall.zoneId].shortName}`;
+          }
         } else {
-          s.activeTaskLabel = '巡视前场餐桌与消毒柜';
+          s.activeTaskLabel = '后厨备料候命（请先为档口配置菜品）';
         }
-        break;
-      }
-
-      case 'CHEF': {
-        const cookedPad = getPadForBuffetZone(world, 'cooked_hot');
-        const cookedStand = cookedPad
-          ? getPadStandPoint(cookedPad)
-          : { x: STATIONS.COOKED_COUNTER.x, y: STATIONS.COOKED_COUNTER.y + 42 };
-        if (s.carrying === 'COOKED_PLATTER') {
-          s.taskQueue.push({
-            type: 'DELIVER_COOKED',
-            targetX: cookedStand.x,
-            targetY: cookedStand.y,
-            duration: 0.4,
-          });
-          s.activeTaskLabel = '端送热菜至熟食区';
-        } else if (world.cookedStock < world.cookedMaxStock - 1) {
-          s.taskQueue.push(
-            {
-              type: 'COOK_FOOD',
-              targetX: warehouseDoor.x,
-              targetY: warehouseDoor.y,
-              duration: 1.05,
-            },
-            {
-              type: 'DELIVER_COOKED',
-              targetX: cookedStand.x,
-              targetY: cookedStand.y,
-              duration: 0.4,
-            }
-          );
-          s.activeTaskLabel = '后场热厨烹制熟食中';
-        } else {
-          s.activeTaskLabel = '后场热厨候命';
-        }
-        break;
-      }
-
-      case 'LIVE_MASTER': {
-        const liveLow = world.buffetSlots
-          .filter((slot) => {
-            const d = SEAFOOD_CATALOG.find((item) => item.id === slot.itemId);
-            return (
-              slot.stock < slot.maxStock * 0.85 &&
-              (world.warehouseStock[slot.itemId] ?? 0) > 0 &&
-              (d?.zone === 'live_seafood' || d?.zone === 'ice_seafood')
-            );
-          })
-          .sort((a, b) => a.stock / a.maxStock - b.stock / b.maxStock)[0];
-        if (liveLow) {
-          s.taskQueue.push(
-            {
-              type: 'PICKUP_SEAFOOD',
-              targetX: warehouseDoor.x,
-              targetY: warehouseDoor.y,
-              duration: 0.45,
-            },
-            {
-              type: 'RESTOCK_BUFFET',
-              targetX: liveLow.x,
-              targetY: liveLow.y + 34,
-              targetId: liveLow.slotIndex,
-              duration: 0.55,
-            }
-          );
-          s.activeTaskLabel = '从活鲜库补货海鲜档';
-        } else {
-          s.activeTaskLabel = '驻守海鲜/活捞档口';
-        }
-        break;
-      }
-
-      case 'SUSHI_CHEF': {
-        const sushiLow =
-          world.buffetSlots
-            .filter((slot) => {
-              const d = SEAFOOD_CATALOG.find((item) => item.id === slot.itemId);
-              return (
-                slot.stock < slot.maxStock * 0.85 &&
-                (world.warehouseStock[slot.itemId] ?? 0) > 0 &&
-                (d?.zone === 'sashimi_sushi' || d?.zone === 'drinks_dessert')
-              );
-            })
-            .sort((a, b) => a.stock / a.maxStock - b.stock / b.maxStock)[0] ||
-          world.buffetSlots.find(
-            (slot) => slot.stock < slot.maxStock * 0.6 && (world.warehouseStock[slot.itemId] ?? 0) > 0
-          );
-        if (sushiLow) {
-          s.taskQueue.push(
-            {
-              type: 'PICKUP_SEAFOOD',
-              targetX: warehouseDoor.x,
-              targetY: warehouseDoor.y,
-              duration: 0.45,
-            },
-            {
-              type: 'RESTOCK_BUFFET',
-              targetX: sushiLow.x,
-              targetY: sushiLow.y + 34,
-              targetId: sushiLow.slotIndex,
-              duration: 0.55,
-            }
-          );
-          s.activeTaskLabel = '现切摆盘刺身台';
-        } else {
-          s.activeTaskLabel = '刺身明档值守';
-        }
-        break;
-      }
-
-      case 'TECHNICIAN': {
-        s.activeTaskLabel =
-          world.equipmentHealth < 92 || world.restroomCleanliness < 92
-            ? '巡检设备间与洗手间'
-            : '水电设备值守中';
-        break;
-      }
-
-      case 'INVENTORY_CLERK': {
-        const urgentSlot = world.buffetSlots
-          .filter(
-            (slot) =>
-              slot.stock <= Math.max(1, slot.maxStock * 0.35) &&
-              (world.warehouseStock[slot.itemId] ?? 0) > 0
-          )
-          .sort((a, b) => a.stock - b.stock)[0];
-        if (urgentSlot) {
-          s.taskQueue.push(
-            {
-              type: 'PICKUP_SEAFOOD',
-              targetX: warehouseDoor.x,
-              targetY: warehouseDoor.y,
-              duration: 0.5,
-            },
-            {
-              type: 'RESTOCK_BUFFET',
-              targetX: urgentSlot.x,
-              targetY: urgentSlot.y + 34,
-              targetId: urgentSlot.slotIndex,
-              duration: 0.6,
-            }
-          );
-          s.activeTaskLabel = '紧急调拨仓库库存';
-        } else {
-          s.activeTaskLabel = '盘点仓库原料库存';
-        }
-        break;
       }
     }
 
@@ -3668,7 +4112,7 @@ function assignStaffTasks(world: GameWorld, dt: number) {
       s.idleTimer += dt;
       const distHome = Math.hypot(s.homeX - s.x, s.homeY - s.y);
       if (s.idleTimer > 1.2 && distHome > 18) {
-        s.taskQueue.push({
+        pushWalkToBackstagePoint(s, s.x, s.y, s.homeX, s.homeY, {
           type: 'WALK_TO',
           targetX: s.homeX,
           targetY: s.homeY,
@@ -3732,10 +4176,31 @@ function settleCustomerBill(world: GameWorld, table: DiningTable) {
   world.totalGuestsServed += 1;
   if (cust.isVip) world.todayStats.vipServed += 1;
 
+  let repDelta = 0;
+  let reviewText = '味道不错，吃得很饱';
+  let reviewColor = '#FDE047';
+
   if (cust.satisfaction >= 80 && cust.stockoutHits === 0) {
-    changeReputation(world, cust.isSuperCustomer ? 5 : cust.isVip ? 3 : 1.5);
+    repDelta = cust.isSuperCustomer ? 5 : cust.isVip ? 3 : 1.5;
+    changeReputation(world, repDelta);
+    const praises =
+      cust.satisfaction >= 90
+        ? ['海鲜超鲜甜！', '五星好评必回访！', '锅底太香了！']
+        : ['食材新鲜物超所值！', '出品很赞！', '体验超棒！'];
+    const basePraise = praises[Math.floor(Math.random() * praises.length)];
+    reviewText = `${basePraise} 口碑+${repDelta}`;
+    reviewColor = '#4ADE80';
   } else if (cust.satisfaction < 55 || cust.stockoutHits >= 2) {
-    changeReputation(world, -3);
+    repDelta = -3;
+    changeReputation(world, repDelta);
+    reviewText =
+      cust.stockoutHits >= 2
+        ? `好多菜都断货了 口碑${repDelta}`
+        : `就餐体验一般... 口碑${repDelta}`;
+    reviewColor = '#F87171';
+  } else if (cust.stockoutHits === 1) {
+    reviewText = '有菜品缺货有点遗憾';
+    reviewColor = '#FB923C';
   }
 
   sound.playCheckoutCombo();
@@ -3757,6 +4222,13 @@ function settleCustomerBill(world: GameWorld, table: DiningTable) {
   if (cust.specialStoryId) {
     handleSpecialCustomerFinished(world, cust);
   }
+
+  // Spawn guest walking from table back to reception/exit with overhead dining review bubble!
+  spawnExitingGuestWalker(world, table, cust, {
+    text: reviewText,
+    color: reviewColor,
+    repDelta,
+  });
 
   table.customer = null;
   table.status = 'DIRTY';
@@ -3840,6 +4312,8 @@ function applyCompletedOrder(world: GameWorld, order: PendingOrder): string | nu
       const offset = sameRoleCount * 22;
       const hired: HiredStaff = {
         ...cand,
+        staffCategory: cand.staffCategory ?? getStaffCategory(cand.role),
+        skillTraits: cand.skillTraits ? [...cand.skillTraits] : getDefaultTraitsForRole(cand.role, cand.tier),
         id: nextUid('staff'),
         x: meta.homeX + offset,
         y: meta.homeY,
@@ -4026,6 +4500,56 @@ export function openShopForBusiness(world: GameWorld): boolean {
   world.rushHourActive = false;
   world.spawnTimer = 1.4;
   world.morningReport = [];
+
+  // Immediately wake up & dispatch all chefs and stall-assigned staff to stand behind their configured stalls!
+  const configuredStalls = build.frontStalls.filter(
+    (st) => st.zoneId !== null && st.dishConfigs.length > 0
+  );
+  for (const s of world.staff) {
+    const isChefOrAssigned = Boolean(s.assignedStallPadId) || getStaffCategory(s.role) === 'CHEF';
+    if (!isChefOrAssigned) continue;
+    s.isResting = false;
+    s.restTimer = 0;
+    s.restRoomId = undefined;
+    s.restTableId = null;
+    s.restSeatIndex = undefined;
+    s.taskQueue = [];
+
+    let targetStall = s.assignedStallPadId
+      ? build.frontStalls.find((st) => st.padId === s.assignedStallPadId && st.zoneId !== null)
+      : undefined;
+    if (!targetStall && getStaffCategory(s.role) === 'CHEF') {
+      targetStall =
+        configuredStalls.find((st) => staffHasTrait(s, getRequiredTraitForStall(st.zoneId!))) ??
+        configuredStalls.find((st) => STALL_TYPE_DEFS[st.zoneId!].serviceMode !== 'SELF_SERVE') ??
+        configuredStalls[0];
+    }
+    if (targetStall && targetStall.zoneId) {
+      const chefStand = getStallChefStandPoint(targetStall, world.shopLevel);
+      const slotIdx = Math.max(0, targetStall.assignedStaffIds.indexOf(s.id));
+      const count = Math.max(1, targetStall.assignedStaffIds.length);
+      const offsetX =
+        targetStall.assignedStaffIds.includes(s.id) && targetStall.w >= targetStall.h
+          ? (slotIdx - (count - 1) * 0.5) * 26
+          : 0;
+      const standX = chefStand.x + offsetX;
+      const standY = chefStand.y;
+      s.homeX = standX;
+      s.homeY = standY;
+      if (Math.hypot(s.x - standX, s.y - standY) > 12) {
+        s.taskQueue.push(
+          ...buildCrossSceneSteps(s.x, s.y, standX, standY, {
+            type: 'WALK_TO',
+            targetX: standX,
+            targetY: standY,
+            duration: 0.05,
+          })
+        );
+      }
+      s.activeTaskLabel = `前往档口·${STALL_TYPE_DEFS[targetStall.zoneId].shortName}`;
+    }
+  }
+
   if (world.player.taskQueue.length === 0) {
     world.player.activeTaskLabel = '开门迎客中 · 点击餐桌点锅底/上锅底或巡视档口';
   }
@@ -4312,6 +4836,10 @@ export function startNextDay(world: GameWorld) {
     s.carrying = 'NONE';
     s.carryAmount = 0;
     s.carryBrothId = null;
+    s.isResting = false;
+    s.restRoomId = undefined;
+    s.restTableId = null;
+    s.restSeatIndex = undefined;
     s.x = s.homeX;
     s.y = s.homeY;
     s.fatigue = Math.max(0, s.fatigue - 38);
@@ -4333,6 +4861,7 @@ export function startNextDay(world: GameWorld) {
   world.player.carrying = 'NONE';
   world.player.carryAmount = 0;
   world.player.carryBrothId = null;
+  world.player.substitutingStallPadId = null;
 
   // Partner relationship maintenance daily check!
   if (world.activePartnerId) {
@@ -4422,6 +4951,14 @@ export function startNextDay(world: GameWorld) {
       window.setTimeout(() => sound.playHolidayFanfare(), nextCueDelayMs);
     } else {
       sound.playHolidayFanfare();
+    }
+    if (!world.pendingStoryModal && world.festivalEventShownDay !== world.day) {
+      const charDef = getCharacterDef(world.characterId);
+      const festEvent = getFestivalStoryEvent(world.holiday, charDef.name, world.day);
+      if (festEvent) {
+        world.pendingStoryModal = festEvent;
+        world.festivalEventShownDay = world.day;
+      }
     }
   } else if (nextCueDelayMs === 0) {
     if (reports.length > 0) {
@@ -4726,13 +5263,18 @@ export function tickWorld(world: GameWorld, rawDt: number) {
         table.customer.patience -= waitDecay * dt;
         if (table.customer.patience <= 0) {
           const cust = table.customer;
+          const repLoss = cust.specialStoryId ? 8 : cust.isVip ? 7 : 5;
+          spawnExitingGuestWalker(world, table, cust, {
+            text: `等太久走了！口碑-${repLoss}`,
+            color: '#EF4444',
+            repDelta: -repLoss,
+          });
           table.customer = null;
           table.status = 'DIRTY';
           table.dirtyTime = 0;
           table.reservedByStaffId = null;
           world.todayStats.walkouts += 1;
           world.totalWalkouts += 1;
-          const repLoss = cust.specialStoryId ? 8 : cust.isVip ? 7 : 5;
           changeReputation(world, -repLoss);
           sound.playWalkout();
           spawnParticles(world, table.x, table.y, 'ANGRY', 7);
@@ -4905,7 +5447,7 @@ export function tickWorld(world: GameWorld, rawDt: number) {
   if (world.activeScene === 'DINING_HALL') {
     updatePlayerGhostMode(world, dt);
 
-    if (world.player.y >= 112 && (world.player.ghostModeTimer ?? 0) <= 0) {
+    if (world.player.y >= 24 && (world.player.ghostModeTimer ?? 0) <= 0) {
       const hallColliders = getFrontHallColliders(world);
       const pen = detectColliderPenetration(
         world.player.x,
@@ -5045,30 +5587,115 @@ export function tickWorld(world: GameWorld, rawDt: number) {
   updateSeasonalVisuals(world, rawDt);
 }
 
-const TOP_STATION_STAND_Y = 124;
-const WASHROOM_ARCH_DOOR = { x: 221, y: 118 };
-const WAREHOUSE_ARCH_DOOR = { x: 682, y: 118 };
+function getManagerWashroomPoint(world: GameWorld) {
+  return getBackstageRoomWorldPoint(world, ['dish_washroom'], FRONT_BACK_ARCHWAYS[0].x, -120);
+}
 
-function prependDropIfNeeded(world: GameWorld, neededCarry: GameWorld['player']['carrying']): TaskStep[] {
+function getManagerWarehousePoint(world: GameWorld) {
+  return getBackstageRoomWorldPoint(
+    world,
+    ['warehouse_live', 'warehouse_ambient', 'warehouse_basic'],
+    FRONT_BACK_ARCHWAYS[2].x,
+    -120
+  );
+}
+
+function prependDropIfNeeded(
+  world: GameWorld,
+  neededCarry: GameWorld['player']['carrying']
+): { steps: TaskStep[]; endX: number; endY: number } {
   const cur = world.player.carrying;
-  if (cur === 'NONE' || cur === neededCarry) return [];
+  if (cur === 'NONE' || cur === neededCarry) {
+    return { steps: [], endX: world.player.x, endY: world.player.y };
+  }
   if (cur === 'DIRTY_DISHES') {
-    return [
+    const washPt = getManagerWashroomPoint(world);
+    const steps = buildCrossSceneSteps(
+      world.player.x,
+      world.player.y,
+      washPt.x,
+      washPt.y,
       {
         type: 'DROP_DIRTY',
-        targetX: WASHROOM_ARCH_DOOR.x,
-        targetY: WASHROOM_ARCH_DOOR.y,
+        targetX: washPt.x,
+        targetY: washPt.y,
         duration: 0.25,
       },
-    ];
+      washPt.doorX
+    );
+    return { steps, endX: washPt.x, endY: washPt.y };
   }
   if (cur === 'CLEAN_TABLEWARE') {
-    world.cleanDishes = Math.min(world.dishwareMax, world.cleanDishes + world.player.carryAmount);
+    world.cleanDishes = Math.min(Math.max(world.dishwareMax, 40), world.cleanDishes + world.player.carryAmount);
   }
   world.player.carrying = 'NONE';
   world.player.carryAmount = 0;
   world.player.carryBrothId = null;
-  return [];
+  return { steps: [], endX: world.player.x, endY: world.player.y };
+}
+
+/**
+ * Walks the Manager directly into the built backstage dish_washroom to drop carried dirty dishes and wash dishes!
+ */
+export function sendManagerToWashDishes(world: GameWorld): boolean {
+  if (!isActivePlayPhase(world.phase) || world.pendingStoryModal) return false;
+  const washPt = getManagerWashroomPoint(world);
+  if (!washPt.built) {
+    addFloatingText(world, world.player.x, world.player.y - 24, '后场尚未建造「餐具洗消间」！', '#F87171', 12);
+    return false;
+  }
+  if (world.activeScene === 'BACKSTAGE') {
+    world.player.x = world.backstagePlayer.x;
+    world.player.y = world.backstagePlayer.y + BACKSTAGE_WORLD_OFFSET_Y;
+    world.activeScene = 'DINING_HALL';
+    world.backstagePlayer.targetX = null;
+    world.backstagePlayer.targetY = null;
+  }
+  const p = world.player;
+  p.substitutingStallPadId = null;
+  const carryingDirty = p.carrying === 'DIRTY_DISHES' ? p.carryAmount : 0;
+  const totalDirty = world.dirtyDishes + carryingDirty;
+  if (totalDirty <= 0) {
+    addFloatingText(world, washPt.x, washPt.y - 24, '洗消间暂无脏餐具需要清洗', '#34D399', 12);
+    return false;
+  }
+
+  const steps: TaskStep[] = [];
+  if (carryingDirty > 0) {
+    steps.push(
+      ...buildCrossSceneSteps(
+        p.x,
+        p.y,
+        washPt.x,
+        washPt.y,
+        {
+          type: 'DROP_DIRTY',
+          targetX: washPt.x,
+          targetY: washPt.y,
+          duration: 0.25,
+        },
+        washPt.doorX
+      )
+    );
+  }
+  const batches = Math.max(1, Math.min(6, Math.ceil(totalDirty / 2)));
+  for (let i = 0; i < batches; i++) {
+    const washStep: TaskStep = {
+      type: 'WASH_DISHES',
+      targetX: washPt.x,
+      targetY: washPt.y,
+      duration: 0.72,
+    };
+    if (i === 0 && steps.length === 0) {
+      steps.push(...buildCrossSceneSteps(p.x, p.y, washPt.x, washPt.y, washStep, washPt.doorX));
+    } else {
+      steps.push(washStep);
+    }
+  }
+  p.taskQueue = steps;
+  p.activeTaskLabel = '前往后场洗消间洗碗';
+  sound.playClick();
+  return true;
 }
 
 function hitBox(px: number, py: number, cx: number, cy: number, w: number, h: number): boolean {
@@ -5082,6 +5709,7 @@ export function handleCanvasClick(
 ): 'OPEN_ZONE_CONFIG' | void {
   if (!isActivePlayPhase(world.phase) || world.pendingStoryModal) return;
   const p = world.player;
+  p.substitutingStallPadId = null;
 
   // During PREP (开店前) or CLOSING (闭店时), clicking any staff member starts a conversation (disabled post-ending!)
   if (!world.mainStoryCompleted && (world.phase === 'PREP' || world.phase === 'CLOSING')) {
@@ -5094,31 +5722,7 @@ export function handleCanvasClick(
     }
   }
 
-  // Clicking any of the 3 Front<->Back connecting archway aisles walks seamlessly into Backstage central corridor!
-  if (y <= 92) {
-    for (const arch of FRONT_BACK_ARCHWAYS) {
-      if (Math.abs(x - arch.x) <= arch.halfWidth + 6) {
-        walkPlayerToBackstage(world, arch.x, 320);
-        sound.playClick();
-        return;
-      }
-    }
-  }
-
-  // Clicking the right-wall Backstage Doorway walks straight into the 7-room backstage!
-  if (
-    hitBox(
-      x,
-      y,
-      DINING_HALL_BACKSTAGE_DOOR.x,
-      DINING_HALL_BACKSTAGE_DOOR.y,
-      DINING_HALL_BACKSTAGE_DOOR.w + 14,
-      DINING_HALL_BACKSTAGE_DOOR.h + 14
-    )
-  ) {
-    enterBackstageScene(world);
-    return;
-  }
+  // Front-hall clicks stay in front hall; backstage clicks (pt.y < -12) are routed by App.tsx directly to walkPlayerToBackstage.
 
   const entrance = getFrontHallEntranceLayout(world.shopLevel);
   const clickedOutdoorVeranda =
@@ -5152,14 +5756,14 @@ export function handleCanvasClick(
     }
     const pre = prependDropIfNeeded(world, 'NONE');
     p.taskQueue = [
-      ...pre,
-      {
+      ...pre.steps,
+      ...buildCrossSceneSteps(pre.endX, pre.endY, entrance.receptionStand.x, entrance.receptionStand.y, {
         type: 'WELCOME_GUEST',
         targetX: entrance.receptionStand.x,
         targetY: entrance.receptionStand.y,
         targetId: ready.id,
         duration: 0.45,
-      },
+      }),
     ];
     p.activeTaskLabel = '前往迎宾带位';
     sound.playClick();
@@ -5168,7 +5772,7 @@ export function handleCanvasClick(
 
   // Front hall has no fixed top broth counter; broth prep & serving are triggered via tables / backstage pass.
 
-  // Click on Free-Placed Front Fixtures (消毒柜 / 小料台)
+  // Click on Free-Placed Front Fixtures (消毒柜 / 小料台 / 锅底台)
   const build = ensureBuildState(world);
   for (const fx of build.frontFixtures) {
     if (hitBox(x, y, fx.x, fx.y, 64, 52)) {
@@ -5177,33 +5781,74 @@ export function handleCanvasClick(
           addFloatingText(world, fx.x, fx.y - 24, `消毒柜餐具充足 (${fx.stock}/${fx.maxStock})`, '#34D399', 12);
           return;
         }
-        if (world.cleanDishes <= 0) {
-          addFloatingText(world, fx.x, fx.y - 24, '后场洗消间暂无干净餐具，请先洗碗！', '#F59E0B', 12);
+        const washPt = getManagerWashroomPoint(world);
+        if (!washPt.built) {
+          addFloatingText(world, fx.x, fx.y - 24, '后场尚未建造「餐具洗消间」！', '#F87171', 12);
+          return;
+        }
+        if (world.cleanDishes <= 0 && world.dirtyDishes <= 0 && p.carrying !== 'CLEAN_TABLEWARE') {
+          addFloatingText(world, fx.x, fx.y - 24, '后场洗消间暂无餐具可取！', '#F59E0B', 12);
           return;
         }
         const pre = prependDropIfNeeded(world, 'CLEAN_TABLEWARE');
-        const steps: TaskStep[] = [...pre];
+        const steps: TaskStep[] = [...pre.steps];
+        let curX = pre.endX;
+        let curY = pre.endY;
         if (p.carrying !== 'CLEAN_TABLEWARE') {
-          steps.push({
-            type: 'PICKUP_CLEAN_DISH',
-            targetX: WASHROOM_ARCH_DOOR.x,
-            targetY: WASHROOM_ARCH_DOOR.y,
-            duration: 0.35,
-          });
+          if (world.cleanDishes <= 0 && world.dirtyDishes > 0) {
+            steps.push(
+              ...buildCrossSceneSteps(
+                curX,
+                curY,
+                washPt.x,
+                washPt.y,
+                {
+                  type: 'WASH_DISHES',
+                  targetX: washPt.x,
+                  targetY: washPt.y,
+                  duration: 0.72,
+                },
+                washPt.doorX
+              )
+            );
+            curX = washPt.x;
+            curY = washPt.y;
+          }
+          steps.push(
+            ...buildCrossSceneSteps(
+              curX,
+              curY,
+              washPt.x,
+              washPt.y,
+              {
+                type: 'PICKUP_CLEAN_DISH',
+                targetX: washPt.x,
+                targetY: washPt.y,
+                duration: 0.35,
+              },
+              washPt.doorX
+            )
+          );
+          curX = washPt.x;
+          curY = washPt.y;
         }
-        steps.push({
-          type: 'REFILL_STERILIZER',
-          targetX: fx.x,
-          targetY: fx.y + 30,
-          targetId: fx.id,
-          duration: 0.4,
-        });
+        steps.push(
+          ...buildCrossSceneSteps(curX, curY, fx.x, fx.y + 30, {
+            type: 'REFILL_STERILIZER',
+            targetX: fx.x,
+            targetY: fx.y + 30,
+            targetId: fx.id,
+            duration: 0.4,
+          })
+        );
         p.taskQueue = steps;
-        p.activeTaskLabel = '从洗消间运餐具补消毒柜';
+        p.activeTaskLabel =
+          world.cleanDishes <= 0 && world.dirtyDishes > 0
+            ? '去后场洗消间洗碗并取碗补消毒柜'
+            : '去后场洗消间取净碗补消毒柜';
         sound.playClick();
         return;
       } else if (fx.kind === 'BROTH_COUNTER') {
-        // Click on front-hall Broth Counter: prep pending broth (consuming 1 broth seasoning), serve waiting broth, or refill seasoning
         const preppingTable = world.tables.find((t) => t.status === 'PREPPING_BROTH' && t.customer);
         const waitingTable = world.tables.find((t) => t.status === 'WAITING_BROTH' && t.customer);
         if (preppingTable && preppingTable.customer) {
@@ -5213,37 +5858,45 @@ export function handleCanvasClick(
               addFloatingText(world, fx.x, fx.y - 24, '锅底台与仓库均缺少锅底调料，请去办公室采购！', '#F87171', 12);
               return;
             }
+            const whPt = getManagerWarehousePoint(world);
             const pre = prependDropIfNeeded(world, 'RAW_MATERIAL');
             p.taskQueue = [
-              ...pre,
-              {
-                type: 'LOAD_RAW_FROM_WAREHOUSE',
-                targetX: FRONT_BACK_ARCHWAYS[2].x,
-                targetY: 28,
-                duration: 0.35,
-              },
-              {
+              ...pre.steps,
+              ...buildCrossSceneSteps(
+                pre.endX,
+                pre.endY,
+                whPt.x,
+                whPt.y,
+                {
+                  type: 'LOAD_RAW_FROM_WAREHOUSE',
+                  targetX: whPt.x,
+                  targetY: whPt.y,
+                  duration: 0.35,
+                },
+                whPt.doorX
+              ),
+              ...buildCrossSceneSteps(whPt.x, whPt.y, fx.x, fx.y + 30, {
                 type: 'REFILL_SEASONING_FIXTURE',
                 targetX: fx.x,
                 targetY: fx.y + 30,
                 targetId: fx.id,
                 duration: 0.4,
-              },
+              }),
             ];
-            p.activeTaskLabel = '从仓库取料补充锅底台';
+            p.activeTaskLabel = '去后场仓库取料补充锅底台';
             sound.playClick();
             return;
           }
           const pre = prependDropIfNeeded(world, 'NONE');
           p.taskQueue = [
-            ...pre,
-            {
+            ...pre.steps,
+            ...buildCrossSceneSteps(pre.endX, pre.endY, fx.x, fx.y + 30, {
               type: 'PREP_BROTH_BASE',
               targetX: fx.x,
               targetY: fx.y + 30,
               targetId: preppingTable.id,
               duration: 0.75,
-            },
+            }),
             {
               type: 'PICKUP_BROTH',
               targetX: fx.x,
@@ -5265,23 +5918,31 @@ export function handleCanvasClick(
         }
         if (waitingTable && waitingTable.customer) {
           const pre = prependDropIfNeeded(world, 'BROTH_POT');
-          const steps: TaskStep[] = [...pre];
+          const steps: TaskStep[] = [...pre.steps];
+          let curX = pre.endX;
+          let curY = pre.endY;
           if (p.carrying !== 'BROTH_POT') {
-            steps.push({
-              type: 'PICKUP_BROTH',
-              targetX: fx.x,
-              targetY: fx.y + 30,
-              brothId: waitingTable.customer.brothId,
-              duration: 0.4,
-            });
+            steps.push(
+              ...buildCrossSceneSteps(curX, curY, fx.x, fx.y + 30, {
+                type: 'PICKUP_BROTH',
+                targetX: fx.x,
+                targetY: fx.y + 30,
+                brothId: waitingTable.customer.brothId,
+                duration: 0.4,
+              })
+            );
+            curX = fx.x;
+            curY = fx.y + 30;
           }
-          steps.push({
-            type: 'SERVE_BROTH',
-            targetX: waitingTable.x,
-            targetY: waitingTable.y - 42,
-            targetId: waitingTable.id,
-            duration: 0.35,
-          });
+          steps.push(
+            ...buildCrossSceneSteps(curX, curY, waitingTable.x, waitingTable.y - 42, {
+              type: 'SERVE_BROTH',
+              targetX: waitingTable.x,
+              targetY: waitingTable.y - 42,
+              targetId: waitingTable.id,
+              duration: 0.35,
+            })
+          );
           p.taskQueue = steps;
           p.activeTaskLabel = `从锅底台端锅去 ${waitingTable.id + 1}号桌`;
           sound.playClick();
@@ -5293,31 +5954,38 @@ export function handleCanvasClick(
             addFloatingText(world, fx.x, fx.y - 24, '仓库缺少锅底蘸料原材，请去办公室采买！', '#F87171', 12);
             return;
           }
+          const whPt = getManagerWarehousePoint(world);
           const pre = prependDropIfNeeded(world, 'RAW_MATERIAL');
           p.taskQueue = [
-            ...pre,
-            {
-              type: 'LOAD_RAW_FROM_WAREHOUSE',
-              targetX: FRONT_BACK_ARCHWAYS[2].x,
-              targetY: 28,
-              duration: 0.35,
-            },
-            {
+            ...pre.steps,
+            ...buildCrossSceneSteps(
+              pre.endX,
+              pre.endY,
+              whPt.x,
+              whPt.y,
+              {
+                type: 'LOAD_RAW_FROM_WAREHOUSE',
+                targetX: whPt.x,
+                targetY: whPt.y,
+                duration: 0.35,
+              },
+              whPt.doorX
+            ),
+            ...buildCrossSceneSteps(whPt.x, whPt.y, fx.x, fx.y + 30, {
               type: 'REFILL_SEASONING_FIXTURE',
               targetX: fx.x,
               targetY: fx.y + 30,
               targetId: fx.id,
               duration: 0.4,
-            },
+            }),
           ];
-          p.activeTaskLabel = '从仓库运锅底调料补锅底台';
+          p.activeTaskLabel = '从后场仓库运锅底调料补锅底台';
           sound.playClick();
           return;
         }
         addFloatingText(world, fx.x, fx.y - 24, `锅底台底料充足 (${fx.stock}/${fx.maxStock})`, '#34D399', 12);
         return;
       } else {
-        // Sauce bar refill via warehouse haul
         if (fx.stock >= fx.maxStock) {
           addFloatingText(world, fx.x, fx.y - 24, `小料台蘸料充足 (${fx.stock}/${fx.maxStock})`, '#34D399', 12);
           return;
@@ -5327,78 +5995,138 @@ export function handleCanvasClick(
           addFloatingText(world, fx.x, fx.y - 24, '仓库缺少锅底蘸料原材，请去办公室采买！', '#F87171', 12);
           return;
         }
+        const whPt = getManagerWarehousePoint(world);
         const pre = prependDropIfNeeded(world, 'RAW_MATERIAL');
         p.taskQueue = [
-          ...pre,
-          {
-            type: 'LOAD_RAW_FROM_WAREHOUSE',
-            targetX: FRONT_BACK_ARCHWAYS[2].x,
-            targetY: 28,
-            duration: 0.35,
-          },
-          {
+          ...pre.steps,
+          ...buildCrossSceneSteps(
+            pre.endX,
+            pre.endY,
+            whPt.x,
+            whPt.y,
+            {
+              type: 'LOAD_RAW_FROM_WAREHOUSE',
+              targetX: whPt.x,
+              targetY: whPt.y,
+              duration: 0.35,
+            },
+            whPt.doorX
+          ),
+          ...buildCrossSceneSteps(whPt.x, whPt.y, fx.x, fx.y + 30, {
             type: 'REFILL_SEASONING_FIXTURE',
             targetX: fx.x,
             targetY: fx.y + 30,
             targetId: fx.id,
             duration: 0.4,
-          },
+          }),
         ];
-        p.activeTaskLabel = '从仓库运调料补小料台';
+        p.activeTaskLabel = '从后场仓库运调料补小料台';
         sound.playClick();
         return;
       }
     }
   }
 
-  // Click on Fixed Front-Hall Stall Pads (3 -> 15 unlocked pads)
+  // Click on Built Front-Hall Stalls
   for (const pad of build.frontStalls) {
-    if (pad.minShopLevel > world.shopLevel) continue;
+    if (!pad.zoneId) continue;
     if (x >= pad.x && x <= pad.x + pad.w && y >= pad.y && y <= pad.y + pad.h) {
-      if (!pad.zoneId || world.phase === 'PREP') {
-        sound.playClick();
-        addFloatingText(
-          world,
-          pad.x + pad.w * 0.5,
-          pad.y - 8,
-          pad.zoneId ? `打开【${pad.label}】档口菜品/升级配置` : `打开【${pad.label}】前场建造`,
-          '#FDE047',
-          12
-        );
-        return 'OPEN_ZONE_CONFIG';
-      }
-      // During service: haul raw materials from warehouse to restock this stall!
       const sDef = STALL_TYPE_DEFS[pad.zoneId];
-      const needsDish = pad.dishConfigs.some((d) => d.currentStock < d.targetStock);
-      const needsRaw = sDef.serviceMode === 'CHEF_PRODUCE' && pad.rawBuffer < 12;
-      if (!needsDish && !needsRaw) {
-        addFloatingText(world, pad.x + pad.w * 0.5, pad.y - 8, `【${sDef.shortName}】台面库存已满`, '#34D399', 12);
+      const reqTrait = getRequiredTraitForStall(pad.zoneId);
+      const hasTrait = (world.player.traits ?? []).includes(reqTrait);
+
+      if (world.phase === 'PLAYING') {
+        if (sDef.serviceMode !== 'SELF_SERVE') {
+          if (hasTrait) {
+            const standPt = getStallChefStandPoint(pad, world.shopLevel);
+            const pre = prependDropIfNeeded(world, 'NONE');
+            p.taskQueue = [
+              ...pre.steps,
+              ...buildCrossSceneSteps(pre.endX, pre.endY, standPt.x, standPt.y, {
+                type: 'SUBSTITUTE_STALL',
+                targetX: standPt.x,
+                targetY: standPt.y,
+                targetId: pad.padId,
+                duration: 0.25,
+              }),
+            ];
+            p.activeTaskLabel = `前往代班·${sDef.shortName}`;
+            sound.playClick();
+            return;
+          } else {
+            addFloatingText(
+              world,
+              pad.x + pad.w * 0.5,
+              pad.y - 10,
+              `需掌握「${STAFF_SKILL_TRAIT_META[reqTrait].label}」特性方可代班`,
+              '#FBBF24',
+              12
+            );
+          }
+        }
+        const needsDish = pad.dishConfigs.some((d) => d.currentStock < d.targetStock);
+        const needsRaw = sDef.serviceMode === 'CHEF_PRODUCE' && pad.rawBuffer < 12;
+        if (!needsDish && !needsRaw) {
+          if (hasTrait) {
+            const standPt = getStallChefStandPoint(pad, world.shopLevel);
+            p.taskQueue = buildCrossSceneSteps(p.x, p.y, standPt.x, standPt.y, {
+              type: 'SUBSTITUTE_STALL',
+              targetX: standPt.x,
+              targetY: standPt.y,
+              targetId: pad.padId,
+              duration: 0.25,
+            });
+            p.activeTaskLabel = `前往代班·${sDef.shortName}`;
+            sound.playClick();
+          } else {
+            addFloatingText(world, pad.x + pad.w * 0.5, pad.y - 8, `【${sDef.shortName}】台面库存已满`, '#34D399', 12);
+          }
+          return;
+        }
+        const rawHave = build.rawMaterials[sDef.rawMaterialId] ?? 0;
+        if (rawHave <= 0) {
+          sound.playPenalty();
+          addFloatingText(world, pad.x + pad.w * 0.5, pad.y - 10, `仓库原料不足！请回办公室采买`, '#F87171', 12);
+          return;
+        }
+        const whPt = getManagerWarehousePoint(world);
+        const pre = prependDropIfNeeded(world, 'RAW_MATERIAL');
+        p.taskQueue = [
+          ...pre.steps,
+          ...buildCrossSceneSteps(
+            pre.endX,
+            pre.endY,
+            whPt.x,
+            whPt.y,
+            {
+              type: 'LOAD_RAW_FROM_WAREHOUSE',
+              targetX: whPt.x,
+              targetY: whPt.y,
+              duration: 0.35,
+            },
+            whPt.doorX
+          ),
+          ...buildCrossSceneSteps(whPt.x, whPt.y, pad.x + pad.w * 0.5, pad.y + pad.h + 18, {
+            type: 'DELIVER_RAW_TO_STALL',
+            targetX: pad.x + pad.w * 0.5,
+            targetY: pad.y + pad.h + 18,
+            targetId: pad.padId,
+            duration: 0.45,
+          }),
+        ];
+        p.activeTaskLabel = `去后场仓库补货·${sDef.shortName}`;
+        sound.playClick();
         return;
       }
-      const rawHave = build.rawMaterials[sDef.rawMaterialId] ?? 0;
-      if (rawHave <= 0) {
-        sound.playPenalty();
-        addFloatingText(world, pad.x + pad.w * 0.5, pad.y - 10, `仓库原料不足！请回办公室采买`, '#F87171', 12);
-        return;
-      }
-      const pre = prependDropIfNeeded(world, 'RAW_MATERIAL');
-      p.taskQueue = [
-        ...pre,
-        {
-          type: 'LOAD_RAW_FROM_WAREHOUSE',
-          targetX: FRONT_BACK_ARCHWAYS[2].x,
-          targetY: 28,
-          duration: 0.35,
-        },
-        {
-          type: 'DELIVER_RAW_TO_STALL',
-          targetX: pad.x + pad.w * 0.5,
-          targetY: pad.y + pad.h + 18,
-          targetId: pad.padId,
-          duration: 0.45,
-        },
-      ];
-      p.activeTaskLabel = `从仓库补货·${sDef.shortName}`;
+
+      addFloatingText(
+        world,
+        pad.x + pad.w * 0.5,
+        pad.y - 10,
+        `双击【${sDef.shortName}】打开菜品与员工配置`,
+        '#FDE047',
+        12
+      );
       sound.playClick();
       return;
     }
@@ -5410,14 +6138,14 @@ export function handleCanvasClick(
       if (table.status === 'ORDERING_BROTH' && table.customer) {
         const pre = prependDropIfNeeded(world, 'NONE');
         p.taskQueue = [
-          ...pre,
-          {
+          ...pre.steps,
+          ...buildCrossSceneSteps(pre.endX, pre.endY, table.x, table.y - 42, {
             type: 'TAKE_BROTH_ORDER',
             targetX: table.x,
             targetY: table.y - 42,
             targetId: table.id,
             duration: 0.35,
-          },
+          }),
         ];
         p.activeTaskLabel = `前往 ${table.id + 1}号桌记录锅底`;
         sound.playClick();
@@ -5438,14 +6166,14 @@ export function handleCanvasClick(
         }
         const pre = prependDropIfNeeded(world, 'NONE');
         p.taskQueue = [
-          ...pre,
-          {
+          ...pre.steps,
+          ...buildCrossSceneSteps(pre.endX, pre.endY, brothCounter.x, brothCounter.y + 30, {
             type: 'PREP_BROTH_BASE',
             targetX: brothCounter.x,
             targetY: brothCounter.y + 30,
             targetId: table.id,
             duration: 0.75,
-          },
+          }),
           {
             type: 'PICKUP_BROTH',
             targetX: brothCounter.x,
@@ -5468,24 +6196,32 @@ export function handleCanvasClick(
 
       if (table.status === 'WAITING_BROTH' && table.customer) {
         const pre = prependDropIfNeeded(world, 'BROTH_POT');
-        const steps: TaskStep[] = [...pre];
+        const steps: TaskStep[] = [...pre.steps];
+        let curX = pre.endX;
+        let curY = pre.endY;
         if (p.carrying !== 'BROTH_POT') {
           const brothPass = getBrothPassAnchor(world);
-          steps.push({
-            type: 'PICKUP_BROTH',
-            targetX: brothPass.x,
-            targetY: brothPass.y,
-            brothId: table.customer.brothId,
-            duration: 0.4,
-          });
+          steps.push(
+            ...buildCrossSceneSteps(curX, curY, brothPass.x, brothPass.y, {
+              type: 'PICKUP_BROTH',
+              targetX: brothPass.x,
+              targetY: brothPass.y,
+              brothId: table.customer.brothId,
+              duration: 0.4,
+            })
+          );
+          curX = brothPass.x;
+          curY = brothPass.y;
         }
-        steps.push({
-          type: 'SERVE_BROTH',
-          targetX: table.x,
-          targetY: table.y - 42,
-          targetId: table.id,
-          duration: 0.35,
-        });
+        steps.push(
+          ...buildCrossSceneSteps(curX, curY, table.x, table.y - 42, {
+            type: 'SERVE_BROTH',
+            targetX: table.x,
+            targetY: table.y - 42,
+            targetId: table.id,
+            duration: 0.35,
+          })
+        );
         p.taskQueue = steps;
         p.activeTaskLabel = `为 ${table.id + 1}号桌上锅底`;
         sound.playClick();
@@ -5493,22 +6229,30 @@ export function handleCanvasClick(
       }
 
       if (table.status === 'DIRTY') {
+        const washPt = getManagerWashroomPoint(world);
         const pre = prependDropIfNeeded(world, 'NONE');
         p.taskQueue = [
-          ...pre,
-          {
+          ...pre.steps,
+          ...buildCrossSceneSteps(pre.endX, pre.endY, table.x, table.y - 42, {
             type: 'CLEAR_TABLE',
             targetX: table.x,
             targetY: table.y - 42,
             targetId: table.id,
             duration: 0.65,
-          },
-          {
-            type: 'DROP_DIRTY',
-            targetX: WASHROOM_ARCH_DOOR.x,
-            targetY: WASHROOM_ARCH_DOOR.y,
-            duration: 0.25,
-          },
+          }),
+          ...buildCrossSceneSteps(
+            table.x,
+            table.y - 42,
+            washPt.x,
+            washPt.y,
+            {
+              type: 'DROP_DIRTY',
+              targetX: washPt.x,
+              targetY: washPt.y,
+              duration: 0.25,
+            },
+            washPt.doorX
+          ),
         ];
         p.activeTaskLabel = `清理 ${table.id + 1}号桌送后场洗消间`;
         sound.playClick();
@@ -5517,7 +6261,31 @@ export function handleCanvasClick(
 
       if (table.status === 'NEEDS_TABLEWARE') {
         if (p.carrying === 'CLEAN_TABLEWARE' && p.carryAmount > 0) {
+          p.taskQueue = buildCrossSceneSteps(p.x, p.y, table.x, table.y - 42, {
+            type: 'SET_TABLEWARE',
+            targetX: table.x,
+            targetY: table.y - 42,
+            targetId: table.id,
+            duration: 0.45,
+          });
+          p.activeTaskLabel = `为 ${table.id + 1}号桌摆餐具`;
+          sound.playClick();
+          return;
+        }
+        const stockedSter = build.frontFixtures
+          .filter((f) => f.kind === 'STERILIZER' && f.stock > 0)
+          .sort((a, b) => b.stock - a.stock)[0];
+        if (stockedSter) {
+          const pre = prependDropIfNeeded(world, 'NONE');
           p.taskQueue = [
+            ...pre.steps,
+            ...buildCrossSceneSteps(pre.endX, pre.endY, stockedSter.x, stockedSter.y + 30, {
+              type: 'PICKUP_STERILIZER_DISH',
+              targetX: stockedSter.x,
+              targetY: stockedSter.y + 30,
+              targetId: stockedSter.id,
+              duration: 0.35,
+            }),
             {
               type: 'SET_TABLEWARE',
               targetX: table.x,
@@ -5526,52 +6294,78 @@ export function handleCanvasClick(
               duration: 0.45,
             },
           ];
-          p.activeTaskLabel = `为 ${table.id + 1}号桌摆餐具`;
+          p.activeTaskLabel = `从消毒柜取盘摆台 ${table.id + 1}号桌`;
           sound.playClick();
           return;
         }
-        // Picking tableware for setting a table consumes front-hall STERILIZER stock!
-        const stockedSter = build.frontFixtures
-          .filter((f) => f.kind === 'STERILIZER' && f.stock > 0)
-          .sort((a, b) => b.stock - a.stock)[0];
-        if (!stockedSter) {
-          addFloatingText(world, table.x, table.y - 26, '消毒柜无干净餐具，请先从洗消间补消毒柜！', '#F59E0B', 13);
+        // Fallback: if sterilizer is empty, walk directly to backstage dish_washroom to wash (if needed) & pick up clean dishes!
+        const washPt = getManagerWashroomPoint(world);
+        if (washPt.built && (world.cleanDishes > 0 || world.dirtyDishes > 0)) {
+          const pre = prependDropIfNeeded(world, 'CLEAN_TABLEWARE');
+          const steps: TaskStep[] = [...pre.steps];
+          let curX = pre.endX;
+          let curY = pre.endY;
+          if (world.cleanDishes <= 0 && world.dirtyDishes > 0) {
+            steps.push(
+              ...buildCrossSceneSteps(
+                curX,
+                curY,
+                washPt.x,
+                washPt.y,
+                {
+                  type: 'WASH_DISHES',
+                  targetX: washPt.x,
+                  targetY: washPt.y,
+                  duration: 0.72,
+                },
+                washPt.doorX
+              )
+            );
+            curX = washPt.x;
+            curY = washPt.y;
+          }
+          steps.push(
+            ...buildCrossSceneSteps(
+              curX,
+              curY,
+              washPt.x,
+              washPt.y,
+              {
+                type: 'PICKUP_CLEAN_DISH',
+                targetX: washPt.x,
+                targetY: washPt.y,
+                duration: 0.35,
+              },
+              washPt.doorX
+            ),
+            ...buildCrossSceneSteps(washPt.x, washPt.y, table.x, table.y - 42, {
+              type: 'SET_TABLEWARE',
+              targetX: table.x,
+              targetY: table.y - 42,
+              targetId: table.id,
+              duration: 0.45,
+            })
+          );
+          p.taskQueue = steps;
+          p.activeTaskLabel = `从后场洗消间取盘摆台 ${table.id + 1}号桌`;
+          sound.playClick();
           return;
         }
-        const pre = prependDropIfNeeded(world, 'NONE');
-        p.taskQueue = [
-          ...pre,
-          {
-            type: 'PICKUP_STERILIZER_DISH',
-            targetX: stockedSter.x,
-            targetY: stockedSter.y + 30,
-            targetId: stockedSter.id,
-            duration: 0.35,
-          },
-          {
-            type: 'SET_TABLEWARE',
-            targetX: table.x,
-            targetY: table.y - 42,
-            targetId: table.id,
-            duration: 0.45,
-          },
-        ];
-        p.activeTaskLabel = `从消毒柜取盘摆台 ${table.id + 1}号桌`;
-        sound.playClick();
+        addFloatingText(world, table.x, table.y - 26, '消毒柜与洗消间均无净餐具，请先洗碗！', '#F59E0B', 13);
         return;
       }
 
       if (table.status === 'READY' && world.queue.length > 0) {
         const pre = prependDropIfNeeded(world, 'NONE');
         p.taskQueue = [
-          ...pre,
-          {
+          ...pre.steps,
+          ...buildCrossSceneSteps(pre.endX, pre.endY, entrance.receptionStand.x, entrance.receptionStand.y, {
             type: 'WELCOME_GUEST',
             targetX: entrance.receptionStand.x,
             targetY: entrance.receptionStand.y,
             targetId: table.id,
             duration: 0.45,
-          },
+          }),
         ];
         p.activeTaskLabel = `带位至 ${table.id + 1}号桌`;
         sound.playClick();
@@ -5595,7 +6389,11 @@ export function handleCanvasClick(
   }
 
   const safePt = pushOutsideColliders(world, x, y, 11);
-  p.taskQueue = [{ type: 'WALK_TO', targetX: safePt.x, targetY: safePt.y }];
+  p.taskQueue = buildCrossSceneSteps(p.x, p.y, safePt.x, safePt.y, {
+    type: 'WALK_TO',
+    targetX: safePt.x,
+    targetY: safePt.y,
+  });
   p.activeTaskLabel = '移动中';
 }
 
@@ -5606,15 +6404,16 @@ export function walkPlayerToBackstage(
 ) {
   if (!isActivePlayPhase(world.phase) || world.pendingStoryModal) return;
   const p = world.player;
+  p.substitutingStallPadId = null;
   const arch = findNearestFrontBackArchway((p.x + backstageX) * 0.5);
   const steps: TaskStep[] = [];
-  if (p.y > 118) {
-    steps.push({ type: 'WALK_TO', targetX: arch.x, targetY: 118 });
+  if (p.y > 42) {
+    steps.push({ type: 'WALK_TO', targetX: arch.x, targetY: 28 });
   }
   steps.push({
     type: 'ENTER_BACKSTAGE',
     targetX: arch.x,
-    targetY: 4,
+    targetY: -10,
     backstageTargetX: backstageX,
     backstageTargetY: backstageY,
   });
@@ -5628,6 +6427,18 @@ export function movePlayerByKeys(world: GameWorld, dx: number, dy: number, dt: n
   if (dx === 0 && dy === 0) return;
 
   const p = world.player;
+  p.substitutingStallPadId = null;
+  // If manager is currently standing deep inside backstage (y < -14) after finishing a washroom/warehouse task,
+  // hand off WASD control at the exact same world coordinates without jumping!
+  if (p.y < -14) {
+    world.activeScene = 'BACKSTAGE';
+    world.backstagePlayer.x = p.x;
+    world.backstagePlayer.y = Math.max(24, Math.min(650, p.y - BACKSTAGE_WORLD_OFFSET_Y));
+    world.backstagePlayer.targetX = null;
+    world.backstagePlayer.targetY = null;
+    p.taskQueue = [];
+    return;
+  }
   const bounds = getFrontHallBounds(world.shopLevel);
   const len = Math.hypot(dx, dy);
   const nx = dx / len;
@@ -5639,31 +6450,24 @@ export function movePlayerByKeys(world: GameWorld, dx: number, dy: number, dt: n
   let wantX = Math.max(FRONT_HALL_MIN_X, Math.min(bounds.width - 24, p.x + stepX));
   let wantY = Math.min(bounds.height - 24, p.y + stepY);
 
+  // Strictly match the open archway interior so brushing past archway edges never pulls or jumps the player
   const inArchwayBand = (xVal: number) =>
-    FRONT_BACK_ARCHWAYS.find((a) => Math.abs(xVal - a.x) <= a.halfWidth + 4);
+    FRONT_BACK_ARCHWAYS.find((a) => Math.abs(xVal - a.x) <= a.halfWidth - 6);
 
-  const curArch = inArchwayBand(wantX) ?? inArchwayBand(p.x);
-  if (curArch) {
-    // Inside one of the 3 open archway aisles: allow walking smoothly north all the way across y = 0!
+  const curArch = inArchwayBand(p.x);
+  if (curArch && (p.y < 26 || inArchwayBand(wantX) === curArch)) {
+    // Inside an archway opening: allow walking smoothly north across the threshold with zero X suction
     if (wantY < 26) {
       wantX = Math.max(
-        curArch.x - curArch.halfWidth + 4,
-        Math.min(curArch.x + curArch.halfWidth - 4, wantX)
+        curArch.x - (curArch.halfWidth - 6),
+        Math.min(curArch.x + (curArch.halfWidth - 6), wantX)
       );
     }
-    wantY = Math.max(-6, wantY);
+    wantY = Math.max(-14, wantY);
   } else {
-    // Walk freely up to the north partition wall (y = 26), gently gliding toward nearby archway when pressing north
+    // Walk freely along the north partition wall (y = 26) with zero magnetic pull into nearby archways
     if (wantY < 26) {
       wantY = 26;
-      if (ny < 0 && p.y <= 38) {
-        const nearest = findNearestFrontBackArchway(p.x);
-        if (Math.abs(p.x - nearest.x) <= 64) {
-          const pull =
-            Math.sign(nearest.x - p.x) * Math.min(Math.abs(nearest.x - p.x), p.speed * dt * 0.85);
-          wantX = p.x + pull;
-        }
-      }
     }
   }
 
@@ -5723,22 +6527,18 @@ export function movePlayerByKeys(world: GameWorld, dx: number, dy: number, dt: n
   p.manualMoveTimer = 0.14;
   p.activeTaskLabel = '手动巡场中 · 按空格交互';
 
-  // Walking straight NORTH through any of the 3 golden archways seamlessly steps into Backstage!
-  if (p.y <= 4 && ny < 0) {
-    const arch = findNearestFrontBackArchway(p.x);
-    if (Math.abs(p.x - arch.x) <= arch.halfWidth + 8) {
-      const enterX = Math.max(arch.x - 16, Math.min(arch.x + 16, p.x));
-      world.activeScene = 'BACKSTAGE';
-      world.backstagePlayer.x = enterX;
-      world.backstagePlayer.y = 634;
-      world.backstagePlayer.targetX = null;
-      world.backstagePlayer.targetY = null;
-      world.backstagePlayer.pendingInteractScene = null;
-      world.backstagePlayer.pendingInteractType = null;
-      world.backstagePlayer.pendingFrontHallTarget = null;
-      if (world.phase === 'CLOSING' && world.onboardingStep === 7) {
-        world.onboardingStep = 8;
-      }
+  // Seamless zero-jump handoff into Backstage ONLY when genuinely walking north past the threshold center (wy <= -12)
+  if (p.y <= -12 && ny < -0.25 && curArch && Math.abs(p.x - curArch.x) <= curArch.halfWidth - 5) {
+    world.activeScene = 'BACKSTAGE';
+    world.backstagePlayer.x = p.x;
+    world.backstagePlayer.y = p.y - BACKSTAGE_WORLD_OFFSET_Y;
+    world.backstagePlayer.targetX = null;
+    world.backstagePlayer.targetY = null;
+    world.backstagePlayer.pendingInteractScene = null;
+    world.backstagePlayer.pendingInteractType = null;
+    world.backstagePlayer.pendingFrontHallTarget = null;
+    if (world.phase === 'CLOSING' && world.onboardingStep === 7) {
+      world.onboardingStep = 8;
     }
   }
 }
@@ -5869,25 +6669,36 @@ export function promoteStaff(world: GameWorld, staffId: string): boolean {
 }
 
 export function fireStaff(world: GameWorld, staffId: string) {
-  if (!ensurePrepPhase(world, '人事离职安排')) return;
-  const s = world.staff.find((st) => st.id === staffId);
-  if (!s) return;
-  if (world.pendingOrders.some((o) => o.type === 'FIRE_STAFF' && o.staffId === staffId)) {
-    return;
-  }
+  const idx = world.staff.findIndex((st) => st.id === staffId);
+  if (idx === -1) return;
+  const s = world.staff[idx];
 
-  world.pendingOrders.push({
-    id: nextUid('ord'),
-    type: 'FIRE_STAFF',
-    title: `离职交接 · ${s.name}`,
-    detail: `本周闭店后完成交接，下周不再计薪`,
-    daysRemaining: 1,
-    totalDays: 1,
-    cost: 0,
-    staffId: s.id,
-  });
+  // Return any carried tableware safely before dismissing
+  if (s.carrying === 'CLEAN_TABLEWARE' && s.carryAmount > 0) {
+    world.cleanDishes = Math.min(Math.max(world.dishwareMax, 40), world.cleanDishes + s.carryAmount);
+  }
+  // Release any table reservations held by this staff member
+  for (const t of world.tables) {
+    if (t.reservedByStaffId === staffId) {
+      t.reservedByStaffId = null;
+    }
+  }
+  // Unassign from any front-hall stall
+  if (world.build) {
+    for (const stall of world.build.frontStalls) {
+      if (stall.assignedStaffIds.includes(staffId)) {
+        stall.assignedStaffIds = stall.assignedStaffIds.filter((id) => id !== staffId);
+      }
+    }
+  }
+  // Remove any pending orders tied to this staff member
+  world.pendingOrders = world.pendingOrders.filter((o) => o.staffId !== staffId);
+
+  // Immediately remove from active staff roster
+  world.staff.splice(idx, 1);
+  recomputeBuildMetrics(world);
   sound.playClick();
-  addAlert(world, `已通知 ${s.name} 办理离职交接，本周班次结束后生效。`, 'info');
+  addAlert(world, `已解雇员工「${s.name}」，其岗位与宿舍床位已立即释放。`, 'info');
 }
 
 export function cancelPendingFire(world: GameWorld, staffId: string) {
@@ -6090,5 +6901,35 @@ export function upgradeBuffetCapacity(world: GameWorld): boolean {
   });
   sound.playHireStamp();
   addAlert(world, `已预约「${nextTier.label}」改装工程，预计明日开店前竣工！`, 'success');
+  return true;
+}
+
+export function trainManagerTrait(world: GameWorld, trait: StaffSkillTrait): boolean {
+  if (!world.player.traits) {
+    world.player.traits = [];
+  }
+  if (world.player.traits.includes(trait)) return false;
+  const meta = STAFF_SKILL_TRAIT_META[trait];
+  if (world.cash < meta.trainCost) {
+    sound.playPenalty();
+    addAlert(world, `资金不足，研习「${meta.label}」特性需要 ¥${meta.trainCost}。`, 'warning');
+    return false;
+  }
+  world.cash -= meta.trainCost;
+  world.player.traits.push(trait);
+  sound.playUpgrade();
+  addFloatingText(
+    world,
+    world.player.x,
+    world.player.y - 26,
+    `店长习得特性：${meta.label}！`,
+    meta.color,
+    14
+  );
+  addAlert(
+    world,
+    `店长成功习得「${meta.label}」岗位特性！营业中单击对应档口即可直接上台代班。`,
+    'success'
+  );
   return true;
 }
